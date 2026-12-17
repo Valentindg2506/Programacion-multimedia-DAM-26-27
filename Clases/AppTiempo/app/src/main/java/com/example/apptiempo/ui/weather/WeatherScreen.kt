@@ -1,7 +1,6 @@
 package com.example.apptiempo.ui.weather
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,7 +42,6 @@ import com.example.apptiempo.R
 import com.example.apptiempo.data.fake.FakeData
 import com.example.apptiempo.data.model.DailyForecast
 import com.example.apptiempo.data.model.Forecast
-import com.example.apptiempo.data.model.WeatherCondition
 import com.example.apptiempo.ui.theme.AppTiempoTheme
 import java.time.format.TextStyle
 import kotlin.math.roundToInt
@@ -162,6 +159,16 @@ private fun ForecastContent(forecast: Forecast, onRefresh: () -> Unit) {
                 Text(stringResource(R.string.refresh))
             }
         }
+        item {
+            // Open-Meteo pide citar la fuente (licencia CC BY 4.0).
+            Text(
+                text = stringResource(R.string.data_source),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -183,11 +190,9 @@ private fun CurrentWeatherHeader(forecast: Forecast) {
                 fontSize = 72.sp,
                 fontWeight = FontWeight.Bold,
             )
-            // Icono provisional: un sol. En el paso 2 cada estado del cielo tendrá su icono.
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .background(MaterialTheme.colorScheme.tertiary, CircleShape),
+            WeatherIcon(
+                condition = forecast.current.condition,
+                modifier = Modifier.size(96.dp),
             )
         }
         Text(
@@ -209,7 +214,8 @@ private fun DayRow(day: DailyForecast, isToday: Boolean) {
             .removeSuffix(".")
             .replaceFirstChar { it.titlecase(locale) }
     }
-    val isRainy = day.rainProbability >= RAIN_HIGHLIGHT_THRESHOLD
+    val rain = day.rainProbability
+    val isRainy = rain != null && rain >= RAIN_HIGHLIGHT_THRESHOLD
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -223,14 +229,28 @@ private fun DayRow(day: DailyForecast, isToday: Boolean) {
             Text(
                 text = dayName,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.width(72.dp),
+                modifier = Modifier.width(64.dp),
             )
+            WeatherIcon(
+                condition = day.condition,
+                modifier = Modifier.size(28.dp),
+            )
+            Spacer(Modifier.width(16.dp))
             Text(
-                text = stringResource(R.string.rain_probability, day.rainProbability),
+                text = if (rain != null) {
+                    stringResource(R.string.rain_probability, rain)
+                } else {
+                    stringResource(R.string.rain_probability_unknown)
+                },
                 color = if (isRainy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = if (isRainy) FontWeight.Bold else FontWeight.Normal,
                 modifier = Modifier.weight(1f),
             )
+            Text(
+                text = stringResource(R.string.temperature_degrees, day.minTemperature.roundToInt()),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(12.dp))
             Text(
                 text = stringResource(R.string.temperature_degrees, day.maxTemperature.roundToInt()),
                 fontWeight = FontWeight.Bold,
@@ -241,18 +261,6 @@ private fun DayRow(day: DailyForecast, isToday: Boolean) {
 
 /** A partir de este porcentaje la probabilidad de lluvia se resalta. */
 private const val RAIN_HIGHLIGHT_THRESHOLD = 50
-
-@StringRes
-private fun WeatherCondition.labelRes(): Int = when (this) {
-    WeatherCondition.CLEAR -> R.string.condition_clear
-    WeatherCondition.PARTLY_CLOUDY -> R.string.condition_partly_cloudy
-    WeatherCondition.CLOUDY -> R.string.condition_cloudy
-    WeatherCondition.FOG -> R.string.condition_fog
-    WeatherCondition.DRIZZLE -> R.string.condition_drizzle
-    WeatherCondition.RAIN -> R.string.condition_rain
-    WeatherCondition.SNOW -> R.string.condition_snow
-    WeatherCondition.STORM -> R.string.condition_storm
-}
 
 @StringRes
 private fun ErrorType.messageRes(): Int = when (this) {

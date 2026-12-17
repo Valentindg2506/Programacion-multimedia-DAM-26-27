@@ -4,7 +4,7 @@ import java.time.LocalDate
 
 /**
  * Modelo de la previsión que usa toda la app.
- * No depende de Android ni de cómo llegan los datos (falsos ahora, Open-Meteo en el paso 2).
+ * No depende de Android ni de cómo llegan los datos: no sabe nada de Retrofit ni del JSON.
  */
 data class Forecast(
     val locationName: String,
@@ -23,8 +23,8 @@ data class DailyForecast(
     val date: LocalDate,
     val maxTemperature: Double,
     val minTemperature: Double,
-    /** Probabilidad de lluvia de 0 a 100. */
-    val rainProbability: Int,
+    /** Probabilidad de lluvia de 0 a 100, o null si la API no la da para ese día. */
+    val rainProbability: Int?,
     val condition: WeatherCondition,
 )
 

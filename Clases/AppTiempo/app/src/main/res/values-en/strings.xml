@@ -14,6 +14,8 @@
     <string name="today">Today</string>
     <string name="temperature_degrees">%1$d°</string>
     <string name="rain_probability">☂ %1$d%%</string>
+    <string name="rain_probability_unknown">☂ –</string>
+    <string name="data_source">Data: Open-Meteo.com</string>
 
     <!-- Sky condition -->
     <string name="condition_clear">Clear</string>

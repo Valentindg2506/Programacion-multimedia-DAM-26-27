@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.apptiempo.WeatherApplication
 import com.example.apptiempo.data.WeatherRepository
+import com.example.apptiempo.data.model.Place
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,9 @@ class WeatherViewModel(
 
     private var loadJob: Job? = null
 
+    // De momento, coordenadas fijas. En el paso 4 vendrán de la ubicación o de una búsqueda.
+    private val place = Place.DEFAULT
+
     init {
         loadForecast()
     }
@@ -38,7 +42,7 @@ class WeatherViewModel(
         _uiState.value = WeatherUiState.Loading
         loadJob = viewModelScope.launch {
             _uiState.value = try {
-                val forecast = repository.getForecast()
+                val forecast = repository.getForecast(place)
                 if (forecast.days.isEmpty()) {
                     WeatherUiState.Empty
                 } else {

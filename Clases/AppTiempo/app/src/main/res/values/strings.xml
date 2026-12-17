@@ -16,6 +16,9 @@
     <string name="temperature_degrees">%1$d°</string>
     <!-- %1$d: probabilidad de lluvia de 0 a 100 -->
     <string name="rain_probability">☂ %1$d %%</string>
+    <!-- Cuando la API no da probabilidad de lluvia para ese día -->
+    <string name="rain_probability_unknown">☂ –</string>
+    <string name="data_source">Datos: Open-Meteo.com</string>
 
     <!-- Estado del cielo -->
     <string name="condition_clear">Despejado</string>

@@ -9,6 +9,9 @@ retrofit = "3.0.0"
 okhttp = "5.5.1"
 kotlinxSerialization = "1.9.0"
 playServicesLocation = "21.4.0"
+room = "2.8.5"
+ksp = "2.3.16"
+work = "2.11.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -31,9 +34,17 @@ okhttp-logging-interceptor = { group = "com.squareup.okhttp3", name = "logging-i
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 # Ubicación: Fused Location Provider de Google Play Services.
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
+# Base de datos local (caché de la última previsión). room-compiler genera el código con KSP.
+androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
+androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
+androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+# Tareas en segundo plano que sobreviven a cerrar la app y a reiniciar el móvil.
+androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 # Genera el código que convierte las clases @Serializable a/desde JSON.
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+# KSP: procesador de anotaciones de Kotlin (lo usa Room para generar los DAO).
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

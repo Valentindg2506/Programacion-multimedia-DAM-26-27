@@ -5,6 +5,7 @@ import com.example.apptiempo.data.model.DailyForecast
 import com.example.apptiempo.data.model.Forecast
 import com.example.apptiempo.data.model.Place
 import com.example.apptiempo.data.model.WeatherCondition
+import java.time.Instant
 import java.time.LocalDate
 
 /** Datos de ejemplo para las @Preview de la pantalla (la app ya usa datos reales). */
@@ -21,5 +22,6 @@ object FakeData {
             DailyForecast(today.plusDays(5), 16.0, 9.0, 90, WeatherCondition.STORM),
             DailyForecast(today.plusDays(6), 14.0, 8.0, 0, WeatherCondition.FOG),
         ),
+        updatedAt = Instant.now(),
     )
 }

@@ -1,5 +1,6 @@
 package com.example.apptiempo.data.model
 
+import java.time.Instant
 import java.time.LocalDate
 
 /**
@@ -11,6 +12,8 @@ data class Forecast(
     val place: Place,
     val current: CurrentWeather,
     val days: List<DailyForecast>,
+    /** Cuándo se descargó de la red. Sirve para decir «Actualizado a las 18:45» si se muestra la guardada. */
+    val updatedAt: Instant,
 )
 
 /** El tiempo de ahora mismo. */

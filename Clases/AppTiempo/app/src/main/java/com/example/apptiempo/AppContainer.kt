@@ -5,6 +5,7 @@ import com.example.apptiempo.data.OpenMeteoPlaceRepository
 import com.example.apptiempo.data.OpenMeteoWeatherRepository
 import com.example.apptiempo.data.PlaceRepository
 import com.example.apptiempo.data.WeatherRepository
+import com.example.apptiempo.data.local.WeatherDatabase
 import com.example.apptiempo.data.location.FusedLocationProvider
 import com.example.apptiempo.data.location.LocationProvider
 import com.example.apptiempo.data.remote.GeocodingApi
@@ -59,7 +60,10 @@ class AppContainer(context: Context) {
     private val openMeteoApi = retrofit(OpenMeteoApi.BASE_URL).create(OpenMeteoApi::class.java)
     private val geocodingApi = retrofit(GeocodingApi.BASE_URL).create(GeocodingApi::class.java)
 
-    val weatherRepository: WeatherRepository = OpenMeteoWeatherRepository(openMeteoApi)
+    // Base de datos local: una sola instancia para toda la app (abrirla es costoso).
+    private val database = WeatherDatabase.create(context)
+
+    val weatherRepository: WeatherRepository = OpenMeteoWeatherRepository(openMeteoApi, database.weatherDao())
     val placeRepository: PlaceRepository = OpenMeteoPlaceRepository(geocodingApi)
     val locationProvider: LocationProvider = FusedLocationProvider(context)
 

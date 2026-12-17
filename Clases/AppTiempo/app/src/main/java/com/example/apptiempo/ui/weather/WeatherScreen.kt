@@ -2,6 +2,7 @@ package com.example.apptiempo.ui.weather
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,11 +26,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -70,6 +73,12 @@ import com.example.apptiempo.ui.sensors.ShakeEffect
 import com.example.apptiempo.ui.sensors.hasAccelerometer
 import com.example.apptiempo.ui.sensors.rememberPressureHpa
 import com.example.apptiempo.ui.theme.AppTiempoTheme
+import com.example.apptiempo.work.RainNotifier
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import kotlin.math.roundToInt
 
@@ -162,6 +171,47 @@ fun WeatherScreen(
         }
         viewModel.onShake()
     }
+    // ---------- Aviso de lluvia: permiso de notificaciones (Android 13+) ----------
+    var notificationsEnabled by remember { mutableStateOf(RainNotifier.canNotify(context)) }
+    // Al volver a la app (p. ej. desde Ajustes) se comprueba de nuevo.
+    LifecycleResumeEffect(Unit) {
+        notificationsEnabled = RainNotifier.canNotify(context)
+        onPauseOrDispose { }
+    }
+    val rainAlertsDeniedMessage = stringResource(R.string.rain_alerts_denied)
+    val settingsLabel = stringResource(R.string.settings_action)
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationsEnabled = RainNotifier.canNotify(context)
+        if (!granted) {
+            // Igual que con la ubicación: si Android ya no volverá a preguntar, se ofrece ir a Ajustes.
+            val permanently = activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                )
+            scope.launch {
+                val result = snackbarHostState.showSnackbar(
+                    message = rainAlertsDeniedMessage,
+                    actionLabel = if (permanently) settingsLabel else null,
+                )
+                if (result == SnackbarResult.ActionPerformed) openAppSettings(context)
+            }
+        }
+    }
+    val onEnableRainAlerts = {
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        if (needsPermission) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            // Hay permiso (o es Android < 13) pero el usuario apagó las notificaciones: solo se activan en Ajustes.
+            if (!openAppSettings(context)) showMessage(noSettingsMessage)
+        }
+    }
+
     // Opcional: presión del barómetro, si el móvil tiene.
     val pressureHpa = rememberPressureHpa()
     val canShake = hasAccelerometer()
@@ -195,6 +245,8 @@ fun WeatherScreen(
         pressureHpa = pressureHpa,
         showShakeHint = canShake,
         contentOffsetX = { shakeOffset.value },
+        showRainAlertButton = !notificationsEnabled,
+        onEnableRainAlerts = onEnableRainAlerts,
     )
 }
 
@@ -226,6 +278,8 @@ fun WeatherContent(
     showShakeHint: Boolean = false,
     /** Se pasa como función para leer la animación solo al dibujar, sin recomponer toda la pantalla. */
     contentOffsetX: () -> Float = { 0f },
+    showRainAlertButton: Boolean = false,
+    onEnableRainAlerts: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -256,11 +310,15 @@ fun WeatherContent(
                     WeatherUiState.Loading -> LoadingState()
                     is WeatherUiState.Success -> ForecastContent(
                         forecast = uiState.forecast,
+                        isRefreshing = uiState.isRefreshing,
+                        refreshError = uiState.refreshError,
                         onRefresh = onRetry,
                         onShare = { onShare(uiState.forecast) },
                         onOpenMap = { onOpenMap(uiState.forecast.place) },
                         pressureHpa = pressureHpa,
                         showShakeHint = showShakeHint,
+                        showRainAlertButton = showRainAlertButton,
+                        onEnableRainAlerts = onEnableRainAlerts,
                     )
                     is WeatherUiState.Error -> MessageState(
                         message = errorMessage(uiState),
@@ -320,15 +378,25 @@ private fun ForecastContent(
     onRefresh: () -> Unit,
     onShare: () -> Unit,
     onOpenMap: () -> Unit,
+    isRefreshing: Boolean = false,
+    refreshError: ErrorType? = null,
     pressureHpa: Int? = null,
     showShakeHint: Boolean = false,
+    showRainAlertButton: Boolean = false,
+    onEnableRainAlerts: () -> Unit = {},
 ) {
+    // Barra fina arriba mientras se pide una previsión más nueva (se sigue viendo la actual).
+    if (isRefreshing) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     // LazyColumn: si el móvil está en horizontal y no cabe, se puede desplazar.
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Sin red: se ve la previsión guardada en Room, con un aviso y la opción de reintentar.
+        if (refreshError != null) {
+            item { OfflineBanner(updatedAt = forecast.updatedAt, onRetry = onRefresh) }
+        }
         item { CurrentWeatherHeader(forecast, pressureHpa) }
         item {
             Text(
@@ -352,6 +420,14 @@ private fun ForecastContent(
                 }
                 OutlinedButton(onClick = onOpenMap, modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.open_in_map))
+                }
+            }
+        }
+        // Solo si aún no puede avisar: el permiso se pide al pulsar, cuando el usuario quiere el aviso.
+        if (showRainAlertButton) {
+            item {
+                TextButton(onClick = onEnableRainAlerts, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.enable_rain_alerts))
                 }
             }
         }
@@ -428,6 +504,11 @@ private fun CurrentWeatherHeader(forecast: Forecast, pressureHpa: Int?) {
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Text(
+            text = stringResource(R.string.updated_at, formatUpdatedAt(forecast.updatedAt)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         // Presión medida por el barómetro del propio móvil (no viene de la API).
         if (pressureHpa != null) {
             Text(
@@ -493,6 +574,42 @@ private fun DayRow(day: DailyForecast, isToday: Boolean) {
             )
         }
     }
+}
+
+/** Aviso de que se está viendo la última previsión guardada porque no se ha podido actualizar. */
+@Composable
+private fun OfflineBanner(updatedAt: Instant, onRetry: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.offline_showing_saved, formatUpdatedAt(updatedAt)),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+        }
+    }
+}
+
+/** «18:45» si es de hoy; si no, fecha y hora cortas («17/12/26, 18:45»), en el idioma del usuario. */
+@Composable
+private fun formatUpdatedAt(updatedAt: Instant): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val dateTime = updatedAt.atZone(ZoneId.systemDefault())
+    val formatter = if (dateTime.toLocalDate() == LocalDate.now()) {
+        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+    } else {
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+    }
+    return dateTime.format(formatter.withLocale(locale))
 }
 
 /** A partir de este porcentaje la probabilidad de lluvia se resalta. */

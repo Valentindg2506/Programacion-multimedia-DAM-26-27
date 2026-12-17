@@ -13,6 +13,7 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
 | 4 | Obtener la ubicación con Fused Location y el permiso que baste, pedido al pulsar «Usar mi ubicación» tras explicar para qué; si se deniega, buscar una ciudad con el texto validado. | `ACCESS_COARSE_LOCATION`, `FusedLocationProvider` con `getCurrentLocation`, diálogo explicativo + `RequestPermission`, buscador con la API de geocoding de Open-Meteo y `validateCityQuery`. | `getCurrentLocation` devuelve `null` si la ubicación del móvil está apagada. Tras denegar dos veces Android no vuelve a mostrar el diálogo. El log de OkHttp también escribía el texto buscado (`name=`). La traducción de errores de red estaba copiada en dos repositorios. | COARSE (basta para el tiempo) y coordenadas redondeadas a 2 decimales. Detecto la denegación permanente con `shouldShowRequestPermissionRationale`. Oculto `name` en el log. `withNetworkErrors` común. Arreglo los avisos de lint (plurales, `tools:locale`, `mipmap-anydpi`). (Diapos 9-10, 14) |
 | 5 | Botón Compartir con el resumen del día y el selector del sistema; Ver en el mapa con la app de mapas del usuario; botón a los ajustes de la app si el permiso se denegó para siempre. | `ExternalIntents.kt` con `ACTION_SEND` + `createChooser`, `ACTION_VIEW` con URI `geo:` y `ACTION_APPLICATION_DETAILS_SETTINGS`; botones en la pantalla y Snackbar. | Sin app de mapas, `startActivity` lanza `ActivityNotFoundException` y cierra la app. `String.format` con idioma español escribe `39,47` y rompe el URI `geo:`. Al volver de Ajustes con el permiso activado no pasaba nada. | `startSafely()` captura la excepción y avisa con un Snackbar. `Locale.ROOT` para las coordenadas. `LifecycleResumeEffect` usa la ubicación al volver si ya hay permiso. El texto compartido no lleva coordenadas. (Diapos 3-4) |
 | 6 | Detectar una sacudida con el acelerómetro (`SensorManager`), con umbral y tiempo mínimo entre sacudidas; listener registrado al mostrarse la pantalla y quitado al salir; feedback inmediato; opcional barómetro. | `ShakeDetector` (fuerza en g ≥ 2,5 y ≥ 1 s entre sacudidas), `ShakeEffect` con `LifecycleResumeEffect`, vibración háptica + animación de temblor, `rememberPressureHpa()` y `onShake()` en el ViewModel. | Sin el tiempo mínimo, una sacudida de 1 s lanzaba 8 recargas. La vibración con `Vibrator` necesita el permiso `VIBRATE`. Si el listener se registra en `onCreate` y no se quita, sigue leyendo el sensor con la app en segundo plano. | 1 s mínimo (8 → 1 recarga). Háptica de Compose (`LocalHapticFeedback`), que no necesita permiso. Registro en `ON_RESUME` y baja en `ON_PAUSE`. Sin acelerómetro se oculta la pista y queda el botón «Actualizar». (Diapo 13) |
+| 7 | Guardar la última previsión en Room y mostrarla al abrir sin esperar a la red; tarea periódica con WorkManager solo con conexión; notificación si mañana la lluvia supera un umbral, que abra la app; permiso de notificaciones en Android 13+. | Tablas `cached_forecast` y `rain_alert` con DAO `@Upsert`; el ViewModel muestra la caché y después actualiza; `RainCheckWorker` con `enqueueUniquePeriodicWork(KEEP)` y `NetworkType.CONNECTED`; `RainNotifier` con canal y `PendingIntent` explícito; botón «Avisarme si mañana va a llover». | KSP 2.2.x falla con el Kotlin integrado de AGP 9. Sin una marca de «ya avisado», el worker repetiría la notificación en cada ejecución. Al actualizar se pasaba a «cargando» y se perdía la previsión guardada. WorkManager añade permisos al manifiesto final. | KSP 2.3.16. Tabla `rain_alert` con la fecha avisada. Si falla la red y hay previsión guardada, se mantiene con un aviso «estás viendo la previsión guardada». Intervalo de 15 min en debug y 3 h en release. Los permisos añadidos se revisan en el paso 8. (Diapos 3-8) |
 
 ---
 
@@ -514,3 +515,102 @@ Pulsar «Usar mi ubicación»
   - [ ] Con la app en segundo plano y agitando: no recarga (el listener está quitado).
   - [ ] En *Virtual sensors → Additional sensors*, cambiar la presión: el valor «Presión: … hPa» se actualiza.
   - [ ] Si en el emulador no llega a 2,5 g moviendo el teléfono virtual, probar en un móvil real: el umbral está pensado para una sacudida de verdad.
+
+---
+
+## Paso 7 · Aviso de lluvia
+
+### Prompt
+
+> **Contexto:** App del tiempo en Kotlin con Compose y MVVM. `OpenMeteoWeatherRepository` descarga la previsión de un `Place` y el ViewModel la muestra con 4 estados. Las dependencias están en `AppContainer`, creado en `WeatherApplication`.
+>
+> **Tarea:** Avisar aunque la app esté cerrada si mañana va a llover, y funcionar sin conexión:
+> 1. Guarda la última previsión en **Room** y muéstrala al abrir, sin esperar a la red. Si la red falla, sigue mostrándola con un aviso.
+> 2. Una tarea periódica con **WorkManager** que solo se ejecute con conexión, programada una sola vez aunque se abra la app muchas veces.
+> 3. Si la probabilidad de lluvia de mañana supera un umbral, una **notificación**. Al tocarla se abre la app con un intent **explícito**. Que no repita el aviso del mismo día.
+> 4. El permiso de notificaciones en Android 13 o superior, pedido cuando el usuario quiere el aviso.
+>
+> **Restricciones:** Solo Room (con KSP) y WorkManager como librerías nuevas. El worker no usa la ubicación en segundo plano. El intervalo, 15 minutos o más. Textos en `strings.xml` (es/en). El ViewModel y el worker solo hablan con el repositorio.
+>
+> **Formato:** Solo los archivos nuevos o cambiados con su ruta, las dependencias y permisos nuevos, y el esquema de las tablas.
+
+### Qué generó
+
+- **Dependencias:**
+
+| Dependencia | Para qué |
+|---|---|
+| `room-runtime` y `room-ktx` 2.8.5 | Base de datos con funciones `suspend`. |
+| `room-compiler` (con `ksp(...)`) | Genera en compilación la implementación del DAO y comprueba el SQL. |
+| Plugin `com.google.devtools.ksp` 2.3.16 | Procesador de anotaciones de Kotlin. |
+| `work-runtime-ktx` 2.11.2 | `CoroutineWorker` y la programación de tareas. |
+
+- **Permiso:** `POST_NOTIFICATIONS`.
+- **Room** (`data/local/`):
+  - `CachedForecastEntity`, tabla `cached_forecast`, **una sola fila** con `id = 0`: lugar, tiempo actual, `days` (lista guardada como JSON por un `@TypeConverter`) y `updatedAtMillis`.
+  - `RainAlertEntity`, tabla `rain_alert`: `notifiedForDate`, la fecha ya avisada.
+  - `WeatherDao`, con `@Query` y `@Upsert`.
+  - `WeatherDatabase` (versión 1) y `CacheMapper` (modelo ↔ entidad).
+- **Repositorio:** `getForecast()` guarda en Room cada previsión descargada **bien** (un error nunca borra la buena). Además: `getCachedForecast()`, `wasRainAlertSentFor()` y `markRainAlertSent()`.
+- **Modelo:** `Forecast.updatedAt: Instant`.
+- **ViewModel:**
+  - Al arrancar, muestra la caché y después pide a la red.
+  - `Success` tiene ahora `isRefreshing` y `refreshError`. Si falla la red con una previsión del mismo lugar en pantalla, **la mantiene** y avisa, en vez de pasar a error.
+- **Pantalla:** barra de progreso fina al actualizar, «Actualizado: 18:45», un aviso «No se ha podido actualizar. Estás viendo la previsión guardada (18:45)» con «Reintentar», y el botón «☂ Avisarme si mañana va a llover».
+- **`work/RainCheckWorker`** (`CoroutineWorker`):
+  1. Lee el último lugar guardado y descarga su previsión (de paso, actualiza la caché).
+  2. Si `days[1]` (mañana) tiene ≥ **70 %** de lluvia y no se ha avisado ya para esa fecha, notifica.
+  3. Sin red devuelve `Result.retry()`; con error del servidor, `Result.failure()`.
+  4. `schedule()` usa `enqueueUniquePeriodicWork("rain_check", KEEP, …)` con `NetworkType.CONNECTED`.
+- **`work/RainNotifier`:** el canal «Avisos de lluvia» y la notificación «Mañana lloverá (80 %)» / «Coge el paraguas ☂ · Valencia», con `PendingIntent.getActivity(..., Intent(context, MainActivity::class.java), FLAG_IMMUTABLE)`.
+- **`WeatherApplication.onCreate()`:** crea el canal y llama a `RainCheckWorker.schedule()`.
+- **`res/drawable/ic_notification_rain.xml`:** icono de paraguas, de un solo color.
+
+### Revisa antes de seguir
+
+- **¿El intervalo es de 15 minutos o más?** Sí. **15 min en debug**, para poder probarlo, y **3 horas en release** (`BuildConfig.DEBUG`). 15 minutos es el mínimo que permite WorkManager: si pides menos, lo sube a 15 solo. Para avisar de la lluvia de mañana bastan unas pocas comprobaciones al día, y menos ejecuciones = menos batería.
+- **¿Se programa una sola vez aunque se abra la app muchas veces?** Sí. `schedule()` se llama en cada arranque, pero `enqueueUniquePeriodicWork` con el nombre `"rain_check"` y `ExistingPeriodicWorkPolicy.KEEP` mira si ya hay una tarea con ese nombre: si la hay, **no hace nada**. Con `REPLACE` (o un `enqueue` normal) cada apertura reiniciaría el contador o crearía tareas duplicadas.
+- **¿El intent de la notificación es explícito?** Sí: `Intent(context, MainActivity::class.java)` nombra la clase exacta, así que solo puede abrir nuestra app, nunca otra que se declare capaz de atenderlo. Va dentro de un `PendingIntent` con `FLAG_IMMUTABLE`, obligatorio desde Android 12: nadie puede modificar el intent.
+
+### Qué estaba mal o no entendía
+
+- **KSP 2.2.10-2.0.2** (la versión «a juego» con Kotlin 2.2.10) **no compilaba** con AGP 9: *«Using kotlin.sourceSets DSL to add Kotlin sources is not allowed with built-in Kotlin»*. AGP 9 trae Kotlin integrado, y las versiones viejas de KSP añaden su código generado como no está permitido.
+- Si el worker notificara cada vez que encuentra lluvia, con 15 minutos de intervalo saldría el mismo aviso hasta 4 veces por hora, aunque el usuario lo quitara.
+- Al pulsar «Actualizar» o agitar, el ViewModel pasaba a `Loading` y la previsión desaparecía. Con modo avión, en vez de la previsión guardada se veía un error: justo lo contrario del «Funciona si».
+- **No entendía** cómo sabría el worker de qué lugar avisar. Con la ubicación del usuario haría falta `ACCESS_BACKGROUND_LOCATION`, un permiso mucho más delicado. Usa las coordenadas de la última previsión guardada.
+- Room no sabe guardar una `List<...>` en una columna: necesita un `@TypeConverter`.
+- Si el JSON guardado estuviera dañado, leer la caché lanzaría una excepción al abrir la app.
+- El manifiesto **final** (el que mezcla el de las librerías) tiene permisos que yo no puse, de WorkManager: `WAKE_LOCK`, `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED` y `FOREGROUND_SERVICE`. Lo vi en el manifiesto combinado de release.
+
+### Qué cambié y por qué
+
+- KSP a **2.3.16**: desde la 2.3, KSP ya no va atado a la versión de Kotlin y soporta el Kotlin integrado de AGP 9.
+- Tabla `rain_alert`: guarda la fecha ya avisada, así hay como mucho un aviso por día de lluvia.
+- `loadForecast()`: si ya se ve una previsión del mismo lugar, se mantiene con `isRefreshing`; si falla, `refreshError` muestra el aviso «previsión guardada». Desde el estado de error, «Reintentar» sigue pasando por «cargando» (lo que pedía el paso 3).
+- `getCachedForecast()` captura `SerializationException` y `DateTimeParseException` y devuelve `null`: con una caché dañada, se tira de la red.
+- `conditionFromName()`: si en una versión futura desaparece un valor del enum, la fila vieja se lee igual.
+- El botón «Avisarme si mañana va a llover» solo aparece si aún no se puede notificar.
+  - Si se deniega para siempre, el Snackbar ofrece ir a **Ajustes**.
+  - En Android < 13, o si el usuario apagó las notificaciones a mano, el botón lleva directamente a Ajustes, porque no hay diálogo que pedir.
+- Los permisos que añade WorkManager quedan apuntados para revisarlos en el paso 8.
+
+### Qué probé
+
+- `./gradlew assembleDebug assembleRelease lintDebug`: compila. Lint da 0 errores; los avisos que quedan son de versiones nuevas. Dejé `work` en 2.11.2 a propósito, porque 2.12 es muy reciente.
+- **Test temporal** (luego borrado junto con JUnit):
+
+| Prueba | Resultado |
+|---|---|
+| `Forecast` → entidad → JSON de días → entidad → `Forecast` | idéntico (`true`) |
+| JSON guardado | `[{"date":"2026-12-17","maxTemperature":21.0,…,"condition":"PARTLY_CLOUDY"}…]` |
+| Mañana 80 % | avisa |
+| Mañana 69 % | no avisa |
+| Mañana sin dato de lluvia | no avisa |
+| Solo hay un día | no avisa |
+
+- **En el emulador:**
+  - [ ] Abrir la app con red (se guarda la previsión). Cerrarla, activar **modo avión** y abrirla: se ve **la última previsión** al instante, con el aviso «Estás viendo la previsión guardada (hora)» (el «Funciona si»).
+  - [ ] Con modo avión, agitar o pulsar «Actualizar»: no desaparece la previsión, sigue el aviso. Quitar el modo avión y pulsar «Reintentar»: se actualiza y desaparece el aviso.
+  - [ ] En Android 13+, pulsar «☂ Avisarme si mañana va a llover» → sale el diálogo del sistema → Permitir → el botón desaparece.
+  - [ ] *App Inspection → Background Task Inspector*: aparece **un solo** `RainCheckWorker` periódico (aunque se abra la app varias veces), con la restricción «Network: CONNECTED».
+  - [ ] Buscar una ciudad donde mañana llueva ≥ 70 % y cerrar la app. En ≤ 15 min (debug) llega la notificación. Al tocarla se abre la app. No se repite en las siguientes ejecuciones.

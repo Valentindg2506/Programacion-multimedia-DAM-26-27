@@ -7,8 +7,16 @@ sealed interface WeatherUiState {
     /** Pidiendo los datos. */
     data object Loading : WeatherUiState
 
-    /** Hay previsión que mostrar. */
-    data class Success(val forecast: Forecast) : WeatherUiState
+    /**
+     * Hay previsión que mostrar.
+     * @param isRefreshing se está pidiendo una más nueva; mientras, se sigue viendo esta.
+     * @param refreshError la última actualización falló: lo que se ve es la previsión GUARDADA.
+     */
+    data class Success(
+        val forecast: Forecast,
+        val isRefreshing: Boolean = false,
+        val refreshError: ErrorType? = null,
+    ) : WeatherUiState
 
     /**
      * Algo ha fallado. Se guarda el tipo de error, no el texto: el texto lo elige la UI desde strings.xml.

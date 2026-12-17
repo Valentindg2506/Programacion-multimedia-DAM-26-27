@@ -49,7 +49,16 @@ class WeatherViewModel(
     private var place: Place = Place.DEFAULT
 
     init {
-        loadForecast()
+        viewModelScope.launch {
+            // 1) Primero, la última previsión guardada en Room: se ve al instante, sin esperar a la red.
+            val cached = weatherRepository.getCachedForecast()
+            if (cached != null) {
+                place = cached.place
+                _uiState.value = WeatherUiState.Success(cached)
+            }
+            // 2) Después se pide la nueva. Si falla, se sigue viendo la guardada.
+            loadForecast()
+        }
     }
 
     /**
@@ -58,7 +67,16 @@ class WeatherViewModel(
      */
     fun loadForecast() {
         loadJob?.cancel() // si ya había una petición en curso, se descarta
-        _uiState.value = WeatherUiState.Loading
+
+        // Si ya se ve una previsión de este mismo lugar, se mantiene mientras se actualiza.
+        // Si no (primera vez, otro lugar, o venimos de un error), se pasa por «cargando».
+        val shown = (_uiState.value as? WeatherUiState.Success)?.forecast?.takeIf { it.place == place }
+        _uiState.value = if (shown != null) {
+            WeatherUiState.Success(shown, isRefreshing = true)
+        } else {
+            WeatherUiState.Loading
+        }
+
         loadJob = viewModelScope.launch {
             _uiState.value = try {
                 val forecast = weatherRepository.getForecast(place)
@@ -69,14 +87,22 @@ class WeatherViewModel(
                 }
             } catch (e: WeatherException) {
                 // Solo se capturan los errores que el repositorio sabe explicar, cada uno con su tipo.
-                e.toUiError()
+                val error = e.toUiError()
+                if (shown != null) {
+                    // Sin red pero con previsión guardada: se sigue mostrando, con un aviso.
+                    WeatherUiState.Success(shown, refreshError = error.type)
+                } else {
+                    error
+                }
             }
         }
     }
 
-    /** El usuario ha agitado el móvil: se recarga, salvo que ya se esté cargando. */
+    /** El usuario ha agitado el móvil: se recarga, salvo que ya se esté cargando o actualizando. */
     fun onShake() {
-        if (_uiState.value != WeatherUiState.Loading) loadForecast()
+        val state = _uiState.value
+        val busy = state == WeatherUiState.Loading || (state is WeatherUiState.Success && state.isRefreshing)
+        if (!busy) loadForecast()
     }
 
     // ---------- Búsqueda de ciudad ----------

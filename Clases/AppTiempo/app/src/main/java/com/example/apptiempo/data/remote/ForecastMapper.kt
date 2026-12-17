@@ -7,6 +7,7 @@ import com.example.apptiempo.data.model.Place
 import com.example.apptiempo.data.model.WeatherCondition
 import com.example.apptiempo.data.remote.dto.ForecastResponse
 import kotlinx.serialization.SerializationException
+import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
@@ -37,6 +38,7 @@ fun ForecastResponse.toForecast(place: Place): Forecast {
             condition = wmoCodeToCondition(current.weatherCode),
         ),
         days = days,
+        updatedAt = Instant.now(),
     )
 }
 

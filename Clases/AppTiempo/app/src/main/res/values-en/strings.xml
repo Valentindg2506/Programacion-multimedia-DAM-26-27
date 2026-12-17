@@ -76,4 +76,15 @@
     <!-- Sensors -->
     <string name="shake_hint">Shake your phone to refresh</string>
     <string name="pressure_hpa">Pressure: %1$d hPa</string>
+
+    <!-- Cache and rain alert -->
+    <string name="updated_at">Updated: %1$s</string>
+    <string name="offline_showing_saved">Couldn\'t update. You\'re seeing the saved forecast (%1$s).</string>
+    <string name="enable_rain_alerts">☂ Alert me if it will rain tomorrow</string>
+    <string name="rain_alerts_denied">Without notification permission we can\'t warn you about rain.</string>
+    <string name="settings_action">Settings</string>
+    <string name="rain_channel_name">Rain alerts</string>
+    <string name="rain_channel_description">Warns you if it will rain tomorrow at the last place you checked.</string>
+    <string name="rain_notification_title">Rain tomorrow (%1$d%%)</string>
+    <string name="rain_notification_text">Take an umbrella ☂ · %1$s</string>
 </resources>

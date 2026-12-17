@@ -86,4 +86,18 @@
     <string name="shake_hint">Agita el móvil para actualizar</string>
     <!-- %1$d: presión en hectopascales -->
     <string name="pressure_hpa">Presión: %1$d hPa</string>
+
+    <!-- Caché y aviso de lluvia -->
+    <!-- %1$s: hora (o fecha y hora) de la última descarga -->
+    <string name="updated_at">Actualizado: %1$s</string>
+    <string name="offline_showing_saved">No se ha podido actualizar. Estás viendo la previsión guardada (%1$s).</string>
+    <string name="enable_rain_alerts">☂ Avisarme si mañana va a llover</string>
+    <string name="rain_alerts_denied">Sin permiso de notificaciones no podemos avisarte de la lluvia.</string>
+    <string name="settings_action">Ajustes</string>
+    <string name="rain_channel_name">Avisos de lluvia</string>
+    <string name="rain_channel_description">Te avisa si mañana va a llover en el último lugar que consultaste.</string>
+    <!-- %1$d: probabilidad de lluvia -->
+    <string name="rain_notification_title">Mañana lloverá (%1$d %%)</string>
+    <!-- %1$s: lugar -->
+    <string name="rain_notification_text">Coge el paraguas ☂ · %1$s</string>
 </resources>

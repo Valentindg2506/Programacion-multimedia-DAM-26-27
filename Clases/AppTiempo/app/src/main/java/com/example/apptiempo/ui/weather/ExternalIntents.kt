@@ -9,8 +9,9 @@ import androidx.core.net.toUri
 import com.example.apptiempo.R
 import com.example.apptiempo.data.model.Forecast
 import com.example.apptiempo.data.model.Place
+import com.example.apptiempo.data.model.TemperatureUnit
+import com.example.apptiempo.data.model.toUnit
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /*
  * Intents para conectar la app con otras apps del móvil.
@@ -23,17 +24,19 @@ import kotlin.math.roundToInt
  * Texto que se comparte: el resumen de hoy. Sale de strings.xml con argumentos, así se traduce.
  * Solo lleva lo necesario (lugar y tiempo), nunca las coordenadas.
  */
-fun buildShareText(context: Context, forecast: Forecast): String {
+fun buildShareText(context: Context, forecast: Forecast, unit: TemperatureUnit): String {
     val res = context.resources
     val placeName = placeDisplayName(context, forecast.place)
     val today = forecast.days.firstOrNull()
     val condition = res.getString(forecast.current.condition.labelRes())
-    val now = forecast.current.temperature.roundToInt()
+    // En el texto compartido se escribe la unidad («18 °C»): quien lo lee no ve el selector de la app.
+    fun temp(celsius: Double): String = formatTemperatureWithUnit(context, celsius, unit)
+    val now = temp(forecast.current.temperature)
 
     if (today == null) return res.getString(R.string.share_text_now_only, placeName, condition, now)
 
-    val max = today.maxTemperature.roundToInt()
-    val min = today.minTemperature.roundToInt()
+    val max = temp(today.maxTemperature)
+    val min = temp(today.minTemperature)
     return if (today.rainProbability != null) {
         res.getString(R.string.share_text, placeName, condition, now, max, min, today.rainProbability)
     } else {
@@ -77,6 +80,16 @@ fun openAppSettings(context: Context): Boolean {
     )
     return context.startSafely(intent)
 }
+
+/** «18 °C» o «64 °F». */
+fun formatTemperatureWithUnit(context: Context, celsius: Double, unit: TemperatureUnit): String =
+    context.getString(
+        when (unit) {
+            TemperatureUnit.CELSIUS -> R.string.temperature_celsius
+            TemperatureUnit.FAHRENHEIT -> R.string.temperature_fahrenheit
+        },
+        celsius.toUnit(unit),
+    )
 
 /** Nombre visible del lugar: «Mi ubicación» (traducido) o el nombre de la ciudad. */
 fun placeDisplayName(context: Context, place: Place): String =

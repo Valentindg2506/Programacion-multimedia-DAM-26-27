@@ -1,6 +1,7 @@
 package com.example.apptiempo
 
 import android.content.Context
+import androidx.datastore.preferences.preferencesDataStore
 import com.example.apptiempo.data.OpenMeteoPlaceRepository
 import com.example.apptiempo.data.OpenMeteoWeatherRepository
 import com.example.apptiempo.data.PlaceRepository
@@ -8,6 +9,7 @@ import com.example.apptiempo.data.WeatherRepository
 import com.example.apptiempo.data.local.WeatherDatabase
 import com.example.apptiempo.data.location.FusedLocationProvider
 import com.example.apptiempo.data.location.LocationProvider
+import com.example.apptiempo.data.preferences.UserPreferencesRepository
 import com.example.apptiempo.data.remote.GeocodingApi
 import com.example.apptiempo.data.remote.OpenMeteoApi
 import kotlinx.serialization.json.Json
@@ -17,6 +19,12 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
+
+/**
+ * Archivo de DataStore «user_prefs». `by preferencesDataStore` garantiza UNA sola instancia por proceso
+ * (dos instancias sobre el mismo archivo lo corromperían).
+ */
+private val Context.userPreferencesDataStore by preferencesDataStore(name = "user_prefs")
 
 /**
  * Inyección de dependencias manual: aquí se crean las piezas compartidas de la app
@@ -66,6 +74,7 @@ class AppContainer(context: Context) {
     val weatherRepository: WeatherRepository = OpenMeteoWeatherRepository(openMeteoApi, database.weatherDao())
     val placeRepository: PlaceRepository = OpenMeteoPlaceRepository(geocodingApi)
     val locationProvider: LocationProvider = FusedLocationProvider(context)
+    val userPreferencesRepository = UserPreferencesRepository(context.userPreferencesDataStore)
 
     private companion object {
         const val CONNECT_TIMEOUT_S = 10L

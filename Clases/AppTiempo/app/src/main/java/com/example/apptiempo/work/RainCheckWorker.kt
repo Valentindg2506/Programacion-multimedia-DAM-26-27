@@ -13,6 +13,7 @@ import com.example.apptiempo.WeatherApplication
 import com.example.apptiempo.data.WeatherException
 import com.example.apptiempo.data.model.DailyForecast
 import com.example.apptiempo.data.model.Forecast
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /**
@@ -29,10 +30,14 @@ class RainCheckWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val repository = (applicationContext as WeatherApplication).container.weatherRepository
+        val container = (applicationContext as WeatherApplication).container
+        val repository = container.weatherRepository
 
+        // El último lugar elegido (DataStore) o, si no hay, el de la última previsión guardada.
         // Si nunca se ha abierto la app no sabemos de qué lugar avisar.
-        val lastPlace = repository.getCachedForecast()?.place ?: return Result.success()
+        val lastPlace = container.userPreferencesRepository.preferences.first().lastPlace
+            ?: repository.getCachedForecast()?.place
+            ?: return Result.success()
 
         val forecast = try {
             // De paso, actualiza la caché: al abrir la app se verá una previsión reciente.

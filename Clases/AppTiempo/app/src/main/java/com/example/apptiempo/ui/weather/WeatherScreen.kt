@@ -28,6 +28,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -69,6 +72,8 @@ import com.example.apptiempo.data.fake.FakeData
 import com.example.apptiempo.data.model.DailyForecast
 import com.example.apptiempo.data.model.Forecast
 import com.example.apptiempo.data.model.Place
+import com.example.apptiempo.data.model.TemperatureUnit
+import com.example.apptiempo.data.model.toUnit
 import com.example.apptiempo.ui.sensors.ShakeEffect
 import com.example.apptiempo.ui.sensors.hasAccelerometer
 import com.example.apptiempo.ui.sensors.rememberPressureHpa
@@ -93,6 +98,7 @@ fun WeatherScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val locationState by viewModel.locationState.collectAsStateWithLifecycle()
+    val temperatureUnit by viewModel.temperatureUnit.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -237,7 +243,7 @@ fun WeatherScreen(
         onUseMyLocation = onUseMyLocation,
         onOpenSettings = { if (!openAppSettings(context)) showMessage(noSettingsMessage) },
         onShare = { forecast ->
-            if (!shareText(context, buildShareText(context, forecast))) showMessage(noShareMessage)
+            if (!shareText(context, buildShareText(context, forecast, temperatureUnit))) showMessage(noShareMessage)
         },
         // Si no hay ninguna app de mapas, la app no se cierra: se avisa con un Snackbar.
         onOpenMap = { place -> if (!openInMap(context, place)) showMessage(noMapsMessage) },
@@ -247,6 +253,8 @@ fun WeatherScreen(
         contentOffsetX = { shakeOffset.value },
         showRainAlertButton = !notificationsEnabled,
         onEnableRainAlerts = onEnableRainAlerts,
+        temperatureUnit = temperatureUnit,
+        onTemperatureUnitChange = viewModel::onTemperatureUnitChange,
     )
 }
 
@@ -280,6 +288,8 @@ fun WeatherContent(
     contentOffsetX: () -> Float = { 0f },
     showRainAlertButton: Boolean = false,
     onEnableRainAlerts: () -> Unit = {},
+    temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
+    onTemperatureUnitChange: (TemperatureUnit) -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -319,6 +329,8 @@ fun WeatherContent(
                         showShakeHint = showShakeHint,
                         showRainAlertButton = showRainAlertButton,
                         onEnableRainAlerts = onEnableRainAlerts,
+                        unit = temperatureUnit,
+                        onUnitChange = onTemperatureUnitChange,
                     )
                     is WeatherUiState.Error -> MessageState(
                         message = errorMessage(uiState),
@@ -384,6 +396,8 @@ private fun ForecastContent(
     showShakeHint: Boolean = false,
     showRainAlertButton: Boolean = false,
     onEnableRainAlerts: () -> Unit = {},
+    unit: TemperatureUnit = TemperatureUnit.CELSIUS,
+    onUnitChange: (TemperatureUnit) -> Unit = {},
 ) {
     // Barra fina arriba mientras se pide una previsión más nueva (se sigue viendo la actual).
     if (isRefreshing) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -397,7 +411,7 @@ private fun ForecastContent(
         if (refreshError != null) {
             item { OfflineBanner(updatedAt = forecast.updatedAt, onRetry = onRefresh) }
         }
-        item { CurrentWeatherHeader(forecast, pressureHpa) }
+        item { CurrentWeatherHeader(forecast, pressureHpa, unit, onUnitChange) }
         item {
             Text(
                 text = stringResource(R.string.next_days),
@@ -406,7 +420,7 @@ private fun ForecastContent(
             )
         }
         itemsIndexed(forecast.days) { index, day ->
-            DayRow(day = day, isToday = index == 0)
+            DayRow(day = day, isToday = index == 0, unit = unit)
         }
         item {
             Row(
@@ -465,18 +479,27 @@ private fun ForecastContent(
 }
 
 @Composable
-private fun CurrentWeatherHeader(forecast: Forecast, pressureHpa: Int?) {
+private fun CurrentWeatherHeader(
+    forecast: Forecast,
+    pressureHpa: Int?,
+    unit: TemperatureUnit,
+    onUnitChange: (TemperatureUnit) -> Unit,
+) {
     Column {
-        Text(
-            // La ubicación del usuario no tiene nombre (Open-Meteo no hace geocodificación inversa).
-            text = if (forecast.place.isCurrentLocation) {
-                stringResource(R.string.my_location)
-            } else {
-                forecast.place.name
-            },
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                // La ubicación del usuario no tiene nombre (Open-Meteo no hace geocodificación inversa).
+                text = if (forecast.place.isCurrentLocation) {
+                    stringResource(R.string.my_location)
+                } else {
+                    forecast.place.name
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            UnitSelector(unit = unit, onUnitChange = onUnitChange)
+        }
         if (forecast.place.region.isNotEmpty()) {
             Text(
                 text = forecast.place.region,
@@ -490,7 +513,7 @@ private fun CurrentWeatherHeader(forecast: Forecast, pressureHpa: Int?) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = stringResource(R.string.temperature_degrees, forecast.current.temperature.roundToInt()),
+                text = stringResource(R.string.temperature_degrees, forecast.current.temperature.toUnit(unit)),
                 fontSize = 72.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -521,7 +544,7 @@ private fun CurrentWeatherHeader(forecast: Forecast, pressureHpa: Int?) {
 }
 
 @Composable
-private fun DayRow(day: DailyForecast, isToday: Boolean) {
+private fun DayRow(day: DailyForecast, isToday: Boolean, unit: TemperatureUnit) {
     // Se lee el idioma de la configuración actual: si el usuario lo cambia, el nombre del día se traduce.
     val locale = LocalConfiguration.current.locales[0]
     val dayName = if (isToday) {
@@ -564,14 +587,34 @@ private fun DayRow(day: DailyForecast, isToday: Boolean) {
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = stringResource(R.string.temperature_degrees, day.minTemperature.roundToInt()),
+                text = stringResource(R.string.temperature_degrees, day.minTemperature.toUnit(unit)),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.width(12.dp))
             Text(
-                text = stringResource(R.string.temperature_degrees, day.maxTemperature.roundToInt()),
+                text = stringResource(R.string.temperature_degrees, day.maxTemperature.toUnit(unit)),
                 fontWeight = FontWeight.Bold,
             )
+        }
+    }
+}
+
+/** Selector °C / °F. La elección se guarda en DataStore y se recuerda al volver a abrir la app. */
+@Composable
+private fun UnitSelector(unit: TemperatureUnit, onUnitChange: (TemperatureUnit) -> Unit) {
+    val options = listOf(
+        TemperatureUnit.CELSIUS to R.string.unit_celsius,
+        TemperatureUnit.FAHRENHEIT to R.string.unit_fahrenheit,
+    )
+    SingleChoiceSegmentedButtonRow {
+        options.forEachIndexed { index, (option, label) ->
+            SegmentedButton(
+                selected = unit == option,
+                onClick = { onUnitChange(option) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+            ) {
+                Text(stringResource(label))
+            }
         }
     }
 }

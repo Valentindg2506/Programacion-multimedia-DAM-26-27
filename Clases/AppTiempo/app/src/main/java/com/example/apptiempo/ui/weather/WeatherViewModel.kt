@@ -12,6 +12,12 @@ import com.example.apptiempo.data.WeatherRepository
 import com.example.apptiempo.data.location.LocationException
 import com.example.apptiempo.data.location.LocationProvider
 import com.example.apptiempo.data.model.Place
+import com.example.apptiempo.data.model.TemperatureUnit
+import com.example.apptiempo.data.preferences.UserPreferencesRepository
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +35,7 @@ class WeatherViewModel(
     private val weatherRepository: WeatherRepository,
     private val placeRepository: PlaceRepository,
     private val locationProvider: LocationProvider,
+    private val userPreferences: UserPreferencesRepository,
 ) : ViewModel() {
 
     // Privado y mutable dentro; público y de solo lectura fuera.
@@ -41,6 +48,11 @@ class WeatherViewModel(
     private val _locationState = MutableStateFlow(LocationUiState())
     val locationState: StateFlow<LocationUiState> = _locationState.asStateFlow()
 
+    /** Unidad elegida (°C/°F), leída de DataStore. Al cambiarla se actualiza la pantalla al momento. */
+    val temperatureUnit: StateFlow<TemperatureUnit> = userPreferences.preferences
+        .map { it.temperatureUnit }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TemperatureUnit.CELSIUS)
+
     private var loadJob: Job? = null
     private var searchJob: Job? = null
     private var locationJob: Job? = null
@@ -50,13 +62,14 @@ class WeatherViewModel(
 
     init {
         viewModelScope.launch {
-            // 1) Primero, la última previsión guardada en Room: se ve al instante, sin esperar a la red.
+            // 1) El lugar: el último que eligió el usuario (DataStore) o, si no hay, Valencia.
+            place = userPreferences.preferences.first().lastPlace ?: Place.DEFAULT
+            // 2) La última previsión guardada en Room, si es de ese lugar: se ve al instante, sin esperar a la red.
             val cached = weatherRepository.getCachedForecast()
-            if (cached != null) {
-                place = cached.place
+            if (cached != null && cached.place == place) {
                 _uiState.value = WeatherUiState.Success(cached)
             }
-            // 2) Después se pide la nueva. Si falla, se sigue viendo la guardada.
+            // 3) Después se pide la nueva. Si falla, se sigue viendo la guardada.
             loadForecast()
         }
     }
@@ -143,8 +156,7 @@ class WeatherViewModel(
     fun onPlaceSelected(selected: Place) {
         _searchState.value = SearchUiState() // limpia el buscador
         _locationState.value = LocationUiState()
-        place = selected
-        loadForecast()
+        changePlace(selected)
     }
 
     // ---------- Ubicación ----------
@@ -155,10 +167,10 @@ class WeatherViewModel(
         _locationState.value = LocationUiState(isLocating = true)
         locationJob = viewModelScope.launch {
             try {
-                place = locationProvider.getCurrentPlace()
+                val current = locationProvider.getCurrentPlace()
                 _locationState.value = LocationUiState()
                 _searchState.value = SearchUiState()
-                loadForecast()
+                changePlace(current)
             } catch (e: LocationException) {
                 // Sin posición: se queda la previsión que había y se explica por qué.
                 _locationState.value = LocationUiState(message = LocationMessage.UNAVAILABLE)
@@ -181,6 +193,17 @@ class WeatherViewModel(
         )
     }
 
+    /** Cambia el lugar, lo guarda como «última ciudad» en DataStore y pide su previsión. */
+    private fun changePlace(newPlace: Place) {
+        place = newPlace
+        viewModelScope.launch { userPreferences.setLastPlace(newPlace) }
+        loadForecast()
+    }
+
+    fun onTemperatureUnitChange(unit: TemperatureUnit) {
+        viewModelScope.launch { userPreferences.setTemperatureUnit(unit) }
+    }
+
     /** Traduce el error de datos a un error de pantalla. El `when` es exhaustivo: si se añade un caso, no compila. */
     private fun WeatherException.toUiError(): WeatherUiState.Error = when (this) {
         is WeatherException.NoConnection -> WeatherUiState.Error(ErrorType.NO_CONNECTION)
@@ -199,6 +222,7 @@ class WeatherViewModel(
                     weatherRepository = container.weatherRepository,
                     placeRepository = container.placeRepository,
                     locationProvider = container.locationProvider,
+                    userPreferences = container.userPreferencesRepository,
                 )
             }
         }

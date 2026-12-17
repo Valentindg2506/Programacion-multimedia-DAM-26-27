@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Para pedir la previsión a Open-Meteo. Permiso «normal»: se concede al instalar, sin preguntar. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -7,6 +8,12 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Notificación de lluvia. Desde Android 13 es un permiso que se pide en tiempo de ejecución. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- WorkManager añade este permiso por si una tarea se ejecuta como servicio en primer plano
+         (setForeground). RainCheckWorker no lo hace, así que se quita del manifiesto final. -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE"
+        tools:node="remove" />
 
     <application
         android:name=".WeatherApplication"

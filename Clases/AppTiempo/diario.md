@@ -14,6 +14,7 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
 | 5 | Botón Compartir con el resumen del día y el selector del sistema; Ver en el mapa con la app de mapas del usuario; botón a los ajustes de la app si el permiso se denegó para siempre. | `ExternalIntents.kt` con `ACTION_SEND` + `createChooser`, `ACTION_VIEW` con URI `geo:` y `ACTION_APPLICATION_DETAILS_SETTINGS`; botones en la pantalla y Snackbar. | Sin app de mapas, `startActivity` lanza `ActivityNotFoundException` y cierra la app. `String.format` con idioma español escribe `39,47` y rompe el URI `geo:`. Al volver de Ajustes con el permiso activado no pasaba nada. | `startSafely()` captura la excepción y avisa con un Snackbar. `Locale.ROOT` para las coordenadas. `LifecycleResumeEffect` usa la ubicación al volver si ya hay permiso. El texto compartido no lleva coordenadas. (Diapos 3-4) |
 | 6 | Detectar una sacudida con el acelerómetro (`SensorManager`), con umbral y tiempo mínimo entre sacudidas; listener registrado al mostrarse la pantalla y quitado al salir; feedback inmediato; opcional barómetro. | `ShakeDetector` (fuerza en g ≥ 2,5 y ≥ 1 s entre sacudidas), `ShakeEffect` con `LifecycleResumeEffect`, vibración háptica + animación de temblor, `rememberPressureHpa()` y `onShake()` en el ViewModel. | Sin el tiempo mínimo, una sacudida de 1 s lanzaba 8 recargas. La vibración con `Vibrator` necesita el permiso `VIBRATE`. Si el listener se registra en `onCreate` y no se quita, sigue leyendo el sensor con la app en segundo plano. | 1 s mínimo (8 → 1 recarga). Háptica de Compose (`LocalHapticFeedback`), que no necesita permiso. Registro en `ON_RESUME` y baja en `ON_PAUSE`. Sin acelerómetro se oculta la pista y queda el botón «Actualizar». (Diapo 13) |
 | 7 | Guardar la última previsión en Room y mostrarla al abrir sin esperar a la red; tarea periódica con WorkManager solo con conexión; notificación si mañana la lluvia supera un umbral, que abra la app; permiso de notificaciones en Android 13+. | Tablas `cached_forecast` y `rain_alert` con DAO `@Upsert`; el ViewModel muestra la caché y después actualiza; `RainCheckWorker` con `enqueueUniquePeriodicWork(KEEP)` y `NetworkType.CONNECTED`; `RainNotifier` con canal y `PendingIntent` explícito; botón «Avisarme si mañana va a llover». | KSP 2.2.x falla con el Kotlin integrado de AGP 9. Sin una marca de «ya avisado», el worker repetiría la notificación en cada ejecución. Al actualizar se pasaba a «cargando» y se perdía la previsión guardada. WorkManager añade permisos al manifiesto final. | KSP 2.3.16. Tabla `rain_alert` con la fecha avisada. Si falla la red y hay previsión guardada, se mantiene con un aviso «estás viendo la previsión guardada». Intervalo de 15 min en debug y 3 h en release. Los permisos añadidos se revisan en el paso 8. (Diapos 3-8) |
+| 8 | Guardar en DataStore las unidades (°C/°F) y la última ciudad; revisar que el manifiesto solo pida los permisos usados, que no haya secretos y que Logcat no muestre coordenadas ni datos personales. | `UserPreferencesRepository` (DataStore Preferences) con `Flow`, selector °C/°F, el ViewModel arranca en la última ciudad, el worker usa ese lugar; revisión del manifiesto final, de secretos y de logs. | WorkManager añadía `FOREGROUND_SERVICE` sin usarse. Las reglas de copia de seguridad de la plantilla subían a la nube la base de datos y las preferencias, con las coordenadas de «Mi ubicación». El texto compartido decía «18°» sin unidad. | Quito `FOREGROUND_SERVICE` con `tools:node="remove"`. Excluyo `weather.db` y `user_prefs` de la copia en la nube. Los datos se guardan siempre en °C y se convierten al mostrarlos. El texto compartido lleva «18 °C». (Diapos 9-10) |
 
 ---
 
@@ -614,3 +615,113 @@ Pulsar «Usar mi ubicación»
   - [ ] En Android 13+, pulsar «☂ Avisarme si mañana va a llover» → sale el diálogo del sistema → Permitir → el botón desaparece.
   - [ ] *App Inspection → Background Task Inspector*: aparece **un solo** `RainCheckWorker` periódico (aunque se abra la app varias veces), con la restricción «Network: CONNECTED».
   - [ ] Buscar una ciudad donde mañana llueva ≥ 70 % y cerrar la app. En ≤ 15 min (debug) llega la notificación. Al tocarla se abre la app. No se repite en las siguientes ejecuciones.
+
+---
+
+## Paso 8 · Revisión de seguridad
+
+### Prompt
+
+> **Contexto:** App del tiempo terminada en Kotlin con Compose y MVVM: Retrofit/OkHttp contra Open-Meteo, ubicación COARSE, intents, sensores, Room como caché y WorkManager para el aviso de lluvia. Las dependencias están en `AppContainer`.
+>
+> **Tarea:** Repasar la app antes de darla por terminada:
+> 1. Guarda en **DataStore** las preferencias: unidades (°C o °F) y la última ciudad elegida. Al abrir la app se usa esa ciudad, y la unidad se aplica a todas las temperaturas, también al texto compartido.
+> 2. Revisa el **manifiesto final** (el combinado con las librerías): que solo pida los permisos que se usan, y qué componentes quedan exportados.
+> 3. Comprueba que **no hay claves ni secretos** en el código.
+> 4. Comprueba que **Logcat no muestra coordenadas ni datos personales**.
+> 5. Dime si hay algún otro sitio por donde se puedan escapar datos del usuario.
+>
+> **Restricciones:** Solo DataStore Preferences como librería nueva. Las temperaturas se siguen guardando en °C (caché y API). Textos en `strings.xml` (es/en).
+>
+> **Formato:** Solo los archivos nuevos o cambiados con su ruta, y una lista de comprobaciones con qué miré y qué salió.
+
+### Qué generó
+
+- **Dependencia:** `androidx.datastore:datastore-preferences` 1.2.1.
+- `data/model/TemperatureUnit.kt`: el enum `CELSIUS`/`FAHRENHEIT` y `Double.toUnit(unit)` (°F = °C × 9/5 + 32, redondeado).
+- `data/preferences/UserPreferencesRepository.kt`:
+  - `preferences: Flow<UserPreferences>`; si el archivo no se puede leer, usa los valores por defecto en vez de cerrar la app.
+  - `setTemperatureUnit()` y `setLastPlace()`, que guarda nombre, coordenadas, región e `isCurrentLocation`.
+- `AppContainer`: `Context.userPreferencesDataStore by preferencesDataStore("user_prefs")`, una sola instancia por proceso.
+- **ViewModel:**
+  - `temperatureUnit: StateFlow` (con `stateIn`) y `onTemperatureUnitChange()`.
+  - Al arrancar: el último lugar de DataStore (o Valencia), y la caché de Room solo si es de ese lugar.
+  - `changePlace()` guarda cada lugar nuevo.
+- **Worker:** avisa del último lugar de DataStore (o, si no hay, del de la caché).
+- **Pantalla:** selector °C/°F (`SingleChoiceSegmentedButtonRow`) junto al nombre del lugar. La temperatura actual, las máximas y las mínimas se convierten con `toUnit()`. El texto compartido usa «18 °C» / «64 °F».
+- **Manifiesto:** `FOREGROUND_SERVICE` con `tools:node="remove"`.
+- **`data_extraction_rules.xml` y `backup_rules.xml`:** excluyen `weather.db` y `datastore/user_prefs.preferences_pb` de la copia de seguridad.
+
+### Revisa antes de seguir
+
+**1. ¿El manifiesto solo pide los permisos que se usan?** Revisé el manifiesto **final** de release (`app/build/intermediates/merged_manifest/release/.../AndroidManifest.xml`), no solo el mío, porque las librerías añaden los suyos:
+
+| Permiso | Lo añade | ¿Se usa? |
+|---|---|---|
+| `INTERNET` | yo | Sí: Open-Meteo. |
+| `ACCESS_COARSE_LOCATION` | yo | Sí: «Usar mi ubicación». FINE no, porque no hace falta (paso 4). |
+| `POST_NOTIFICATIONS` | yo | Sí: aviso de lluvia (Android 13+). |
+| `WAKE_LOCK` | WorkManager | Sí: mantiene la CPU despierta mientras se ejecuta el worker. |
+| `ACCESS_NETWORK_STATE` | WorkManager | Sí: comprueba la restricción `NetworkType.CONNECTED`. |
+| `RECEIVE_BOOT_COMPLETED` | WorkManager | Sí: vuelve a programar la tarea periódica tras reiniciar el móvil. Sin él, el aviso se pararía hasta abrir la app. |
+| `FOREGROUND_SERVICE` | WorkManager | **No**: solo para `setForeground()` (trabajos largos), que no uso. **Lo quito** con `tools:node="remove"`. |
+| `…DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core | Interno, con nivel de firma: solo lo puede tener nuestra propia app. Protege los receivers dinámicos. |
+
+No hay `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` ni `VIBRATE` (en el paso 6 usé la vibración háptica, que no necesita permiso).
+
+**Componentes exportados** (que otras apps pueden abrir):
+- `MainActivity`: obligatorio, es la del lanzador.
+- `SystemJobService` (WorkManager): protegido con `BIND_JOB_SERVICE`, así que solo lo puede llamar el sistema.
+- `DiagnosticsReceiver` y `ProfileInstallReceiver`: protegidos con `DUMP`, solo `adb` y el sistema.
+
+Además: `usesCleartextTraffic` no está activado, así que todo va por https (paso 3), y el `PendingIntent` de la notificación es `FLAG_IMMUTABLE` (paso 7).
+
+**2. ¿Hay claves o secretos en el código?** No. Busqué `api_key`, `secret`, `token`, `password`, `bearer` y `authorization` en el código, en `gradle.properties` y en `build.gradle.kts`. Solo aparecía `CancellationToken` (de la ubicación), que no es un secreto. Open-Meteo **no necesita clave**. Si algún día hiciera falta una, no debería ir en el código ni en git: en `local.properties` (ignorado por git) y pasada con `BuildConfig`, o mejor detrás de un servidor propio, porque cualquier clave dentro de un APK se puede extraer.
+
+**3. ¿Logcat muestra coordenadas o datos personales?** No:
+- No hay ningún `Log.x(…)`, `println`, `printStackTrace` ni `System.out` en el código (lo busqué).
+- El único log es el `HttpLoggingInterceptor`. Solo existe en debug (`if (BuildConfig.DEBUG)`), y en ese log `latitude`, `longitude` y `name` (lo que busca el usuario) salen como `██` (lo probé en el paso 3).
+- En release el interceptor ni se añade.
+- Los mensajes de `WeatherException` («Error HTTP 400»…) no llevan datos del usuario y no se escriben en ningún sitio.
+
+**4. Otro sitio por donde se escapaban datos: la copia de seguridad.** Las reglas de la plantilla estaban vacías, así que Android **subía todo a la copia de Google Drive**: `weather.db` y `user_prefs`, con las coordenadas de «Mi ubicación». Ahora se excluyen de la copia en la nube y de la transferencia entre dispositivos. Solo se pierde la unidad elegida al restaurar, y la previsión se vuelve a descargar.
+
+### Qué estaba mal o no entendía
+
+- **No sabía** que el manifiesto final no es el mío: las librerías añaden permisos y componentes al compilar. Hay que mirar el manifiesto combinado, o la pestaña *Merged Manifest* de Android Studio.
+- WorkManager declaraba `FOREGROUND_SERVICE` aunque la app no lo usa.
+- `allowBackup="true"` con reglas vacías: copia de seguridad completa en la nube, ubicación incluida.
+- El texto compartido decía «18°». Con el selector de unidades, quien lo recibe no sabe si son °C o °F.
+- Si la unidad se pidiera a la API (`temperature_unit=fahrenheit`), al cambiarla habría que volver a descargar, y la caché de Room tendría valores en unidades distintas según el día.
+- Leer DataStore puede lanzar `IOException` si el archivo está dañado, y sin protección la app se cerraría al arrancar.
+- El primer test temporal falló con `initializationError`: la función de test devolvía un `Boolean` (el último `file.delete()`), y JUnit exige que devuelva `void`.
+
+### Qué cambié y por qué
+
+- `FOREGROUND_SERVICE` fuera del manifiesto final con `tools:node="remove"`.
+- `weather.db` y `user_prefs` excluidos de la copia de seguridad (Android 12+ y anteriores).
+- **Temperaturas siempre en °C** en la API, en Room y en el modelo. Solo se convierten al mostrarlas. Cambiar de unidad es instantáneo y no gasta red.
+- Texto compartido con la unidad («18 °C», «64 °F»), con `share_text` cambiado a argumentos `%s`.
+- `catch` de `IOException` en el `Flow` de DataStore: con un archivo dañado se usan los valores por defecto.
+- Al arrancar, la caché solo se muestra si es del mismo lugar que el guardado en DataStore.
+
+### Qué probé
+
+- `./gradlew assembleDebug assembleRelease lintDebug`: compila, lint da 0 errores y los únicos avisos son de versiones nuevas.
+- Manifiesto final de release, con un script que lee el XML: la tabla de permisos y los componentes exportados de arriba.
+- **Test temporal** (luego borrado junto con JUnit):
+
+| Prueba | Resultado |
+|---|---|
+| 0 °C / 100 °C / −40 °C / 18 °C / 21,4 °C | 32 °F / 212 °F / −40 °F / 64 °F / 71 °F |
+| DataStore vacío | `CELSIUS`, sin lugar |
+| Guardar °F y «Madrid» | se lee igual |
+| **Nueva instancia sobre el mismo archivo** (= reabrir la app) | sigue `FAHRENHEIT` y «Madrid» |
+
+- Búsquedas de secretos, de `Log`/`println` y de `"http://"` en el código: ninguna coincidencia.
+- **En el emulador:**
+  - [ ] Cambiar a **°F**: todas las temperaturas cambian al momento, sin «Cargando».
+  - [ ] Buscar «Madrid», cerrar la app del todo (quitarla de recientes) y volver a abrirla: sale **Madrid** y en **°F**.
+  - [ ] Compartir en °F: el texto dice «… 64 °F ahora …».
+  - [ ] *Logcat* filtrado por `com.example.apptiempo` mientras se usa «Usar mi ubicación» y se busca una ciudad: no aparecen coordenadas ni el texto buscado (solo `latitude=██`).
+  - [ ] Android Studio → `AndroidManifest.xml` → pestaña *Merged Manifest*: los permisos de la tabla y sin `FOREGROUND_SERVICE`.

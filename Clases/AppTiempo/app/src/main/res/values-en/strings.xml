@@ -1,0 +1,27 @@
+<resources>
+    <!-- English -->
+    <string name="app_name">Weather</string>
+
+    <!-- Screen states -->
+    <string name="loading_forecast">Loading the forecast…</string>
+    <string name="empty_forecast">There is no forecast to show right now.</string>
+    <string name="error_unknown">The forecast could not be loaded.</string>
+    <string name="retry">Retry</string>
+    <string name="refresh">Refresh</string>
+
+    <!-- Forecast -->
+    <string name="next_days">Next days</string>
+    <string name="today">Today</string>
+    <string name="temperature_degrees">%1$d°</string>
+    <string name="rain_probability">☂ %1$d%%</string>
+
+    <!-- Sky condition -->
+    <string name="condition_clear">Clear</string>
+    <string name="condition_partly_cloudy">Partly cloudy</string>
+    <string name="condition_cloudy">Cloudy</string>
+    <string name="condition_fog">Fog</string>
+    <string name="condition_drizzle">Drizzle</string>
+    <string name="condition_rain">Rain</string>
+    <string name="condition_snow">Snow</string>
+    <string name="condition_storm">Thunderstorm</string>
+</resources>

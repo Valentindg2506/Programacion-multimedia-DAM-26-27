@@ -48,6 +48,7 @@ fun PlaceSection(
     onPlaceSelected: (Place) -> Unit,
     onUseMyLocation: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSettings: () -> Unit = {},
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val search = {
@@ -108,6 +109,12 @@ fun PlaceSection(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Denegado para siempre: Android ya no preguntará, así que se ofrece ir a los ajustes de la app.
+            if (message == LocationMessage.PERMISSION_PERMANENTLY_DENIED) {
+                TextButton(onClick = onOpenSettings) {
+                    Text(stringResource(R.string.open_app_settings))
+                }
+            }
         }
     }
 }

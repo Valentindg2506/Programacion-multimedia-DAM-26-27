@@ -24,12 +24,17 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,7 +51,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.apptiempo.R
 import com.example.apptiempo.data.fake.FakeData
@@ -103,6 +110,27 @@ fun WeatherScreen(
         }
     }
 
+    // Al volver a la app (p. ej. desde Ajustes): si el usuario ha activado el permiso allí,
+    // se usa su ubicación directamente, que es lo que quería hacer.
+    LifecycleResumeEffect(locationState.message) {
+        val deniedBefore = locationState.message == LocationMessage.PERMISSION_DENIED ||
+            locationState.message == LocationMessage.PERMISSION_PERMANENTLY_DENIED
+        val grantedNow = ContextCompat.checkSelfPermission(context, LOCATION_PERMISSION) ==
+            PackageManager.PERMISSION_GRANTED
+        if (deniedBefore && grantedNow) viewModel.onLocationPermissionGranted()
+        onPauseOrDispose { }
+    }
+
+    // Mensajes breves abajo de la pantalla (p. ej. «no hay app de mapas»).
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val noMapsMessage = stringResource(R.string.no_maps_app)
+    val noShareMessage = stringResource(R.string.no_share_app)
+    val noSettingsMessage = stringResource(R.string.no_settings_app)
+    val showMessage: (String) -> Unit = { message ->
+        scope.launch { snackbarHostState.showSnackbar(message) }
+    }
+
     if (showRationale) {
         LocationRationaleDialog(
             onConfirm = {
@@ -122,6 +150,13 @@ fun WeatherScreen(
         onSearch = viewModel::searchCity,
         onPlaceSelected = viewModel::onPlaceSelected,
         onUseMyLocation = onUseMyLocation,
+        onOpenSettings = { if (!openAppSettings(context)) showMessage(noSettingsMessage) },
+        onShare = { forecast ->
+            if (!shareText(context, buildShareText(context, forecast))) showMessage(noShareMessage)
+        },
+        // Si no hay ninguna app de mapas, la app no se cierra: se avisa con un Snackbar.
+        onOpenMap = { place -> if (!openInMap(context, place)) showMessage(noMapsMessage) },
+        snackbarHostState = snackbarHostState,
     )
 }
 
@@ -142,10 +177,15 @@ fun WeatherContent(
     onSearch: () -> Unit = {},
     onPlaceSelected: (Place) -> Unit = {},
     onUseMyLocation: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onShare: (Forecast) -> Unit = {},
+    onOpenMap: (Place) -> Unit = {},
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -159,12 +199,18 @@ fun WeatherContent(
                 onSearch = onSearch,
                 onPlaceSelected = onPlaceSelected,
                 onUseMyLocation = onUseMyLocation,
+                onOpenSettings = onOpenSettings,
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp),
             )
             Box(modifier = Modifier.weight(1f)) {
                 when (uiState) {
                     WeatherUiState.Loading -> LoadingState()
-                    is WeatherUiState.Success -> ForecastContent(uiState.forecast, onRefresh = onRetry)
+                    is WeatherUiState.Success -> ForecastContent(
+                        forecast = uiState.forecast,
+                        onRefresh = onRetry,
+                        onShare = { onShare(uiState.forecast) },
+                        onOpenMap = { onOpenMap(uiState.forecast.place) },
+                    )
                     is WeatherUiState.Error -> MessageState(
                         message = errorMessage(uiState),
                         onRetry = onRetry,
@@ -218,7 +264,12 @@ private fun MessageState(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun ForecastContent(forecast: Forecast, onRefresh: () -> Unit) {
+private fun ForecastContent(
+    forecast: Forecast,
+    onRefresh: () -> Unit,
+    onShare: () -> Unit,
+    onOpenMap: () -> Unit,
+) {
     // LazyColumn: si el móvil está en horizontal y no cabe, se puede desplazar.
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -235,6 +286,21 @@ private fun ForecastContent(forecast: Forecast, onRefresh: () -> Unit) {
         }
         itemsIndexed(forecast.days) { index, day ->
             DayRow(day = day, isToday = index == 0)
+        }
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Button(onClick = onShare, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.share))
+                }
+                OutlinedButton(onClick = onOpenMap, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.open_in_map))
+                }
+            }
         }
         item {
             TextButton(

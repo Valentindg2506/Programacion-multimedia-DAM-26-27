@@ -60,4 +60,16 @@
     <string name="location_denied">No location permission. You can search for a city above.</string>
     <string name="location_permanently_denied">You denied the location permission and Android won\'t ask again. You can enable it in the app settings or search for a city.</string>
     <string name="location_unavailable">We couldn\'t get your location. Make sure location is turned on, or search for a city.</string>
+
+    <!-- Share, map and settings -->
+    <string name="share">Share</string>
+    <string name="open_in_map">View on map</string>
+    <string name="share_chooser_title">Share the forecast with…</string>
+    <string name="share_text">Weather today in %1$s: %2$s, %3$d° now (high %4$d° / low %5$d°), %6$d%% chance of rain. Data: Open-Meteo.com</string>
+    <string name="share_text_no_rain">Weather today in %1$s: %2$s, %3$d° now (high %4$d° / low %5$d°). Data: Open-Meteo.com</string>
+    <string name="share_text_now_only">Weather now in %1$s: %2$s, %3$d°. Data: Open-Meteo.com</string>
+    <string name="open_app_settings">Open app settings</string>
+    <string name="no_maps_app">There is no maps app installed.</string>
+    <string name="no_share_app">There is no app to share with.</string>
+    <string name="no_settings_app">The settings could not be opened.</string>
 </resources>

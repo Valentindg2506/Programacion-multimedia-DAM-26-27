@@ -68,4 +68,17 @@
     <string name="location_denied">Sin permiso de ubicación. Puedes buscar una ciudad arriba.</string>
     <string name="location_permanently_denied">Has denegado el permiso de ubicación y Android ya no volverá a preguntar. Puedes activarlo en los ajustes de la app o buscar una ciudad.</string>
     <string name="location_unavailable">No hemos podido obtener tu ubicación. Comprueba que la ubicación del móvil está activada o busca una ciudad.</string>
+
+    <!-- Compartir, mapa y ajustes -->
+    <string name="share">Compartir</string>
+    <string name="open_in_map">Ver en el mapa</string>
+    <string name="share_chooser_title">Compartir la previsión con…</string>
+    <!-- %1$s lugar, %2$s cielo, %3$d temperatura ahora, %4$d máxima, %5$d mínima, %6$d probabilidad de lluvia -->
+    <string name="share_text">El tiempo hoy en %1$s: %2$s, %3$d° ahora (máx. %4$d° / mín. %5$d°), %6$d %% de probabilidad de lluvia. Datos: Open-Meteo.com</string>
+    <string name="share_text_no_rain">El tiempo hoy en %1$s: %2$s, %3$d° ahora (máx. %4$d° / mín. %5$d°). Datos: Open-Meteo.com</string>
+    <string name="share_text_now_only">El tiempo ahora en %1$s: %2$s, %3$d°. Datos: Open-Meteo.com</string>
+    <string name="open_app_settings">Abrir ajustes de la app</string>
+    <string name="no_maps_app">No hay ninguna app de mapas instalada.</string>
+    <string name="no_share_app">No hay ninguna app con la que compartir.</string>
+    <string name="no_settings_app">No se han podido abrir los ajustes.</string>
 </resources>

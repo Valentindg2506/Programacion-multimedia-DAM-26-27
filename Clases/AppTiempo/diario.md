@@ -11,6 +11,7 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
 | 2 | Pedir la previsión a Open-Meteo con Retrofit + OkHttp + conversor JSON desde una corrutina del ViewModel, para coordenadas fijas, y traducir el código del tiempo a texto e icono propios. | `OpenMeteoApi` (Retrofit), DTOs `@Serializable`, mapper, `OpenMeteoWeatherRepository`, permiso INTERNET e icono dibujado con `Canvas`. | El ViewModel solo capturaba `IOException`: un error 500 (`HttpException`) o un JSON raro (`SerializationException`) cerrarían la app. La API puede devolver `null` en la probabilidad de lluvia. El JSON trae campos que no están en los DTO. | El repositorio convierte esas excepciones en `IOException` (así el ViewModel no conoce Retrofit). `List<Int?>` para la lluvia. `ignoreUnknownKeys = true`. `timezone=auto` para que los días sean los locales. (Diapos 6, 9, 11) |
 | 3 | Distinguir sin conexión, tiempo agotado, error del servidor y respuesta mal formada, con un mensaje para cada caso en `strings.xml` y botón Reintentar; tiempos de espera en OkHttp y logs solo en debug. | `WeatherException` (sealed) con un caso por error, el repositorio traduce cada excepción, `ErrorType` en la UI, timeouts y `HttpLoggingInterceptor` con `BuildConfig.DEBUG`. | El paso 2 lo convertía todo en `IOException`: un mensaje para todo. El orden de los `catch` importa (`SocketTimeoutException` es una `IOException`). Si las listas del JSON tenían distinto tamaño, el mapper lanzaba `IndexOutOfBounds` sin capturar. El log `BASIC` escribe la URL con las coordenadas. | Un tipo propio por caso, sin `catch (e: Exception)`. El mapper valida tamaños y fechas. `redactQueryParams` tapa `latitude` y `longitude` (requiere OkHttp 5). `buildConfig = true` (en AGP 8+ viene apagado). (Diapos 10, 12) |
 | 4 | Obtener la ubicación con Fused Location y el permiso que baste, pedido al pulsar «Usar mi ubicación» tras explicar para qué; si se deniega, buscar una ciudad con el texto validado. | `ACCESS_COARSE_LOCATION`, `FusedLocationProvider` con `getCurrentLocation`, diálogo explicativo + `RequestPermission`, buscador con la API de geocoding de Open-Meteo y `validateCityQuery`. | `getCurrentLocation` devuelve `null` si la ubicación del móvil está apagada. Tras denegar dos veces Android no vuelve a mostrar el diálogo. El log de OkHttp también escribía el texto buscado (`name=`). La traducción de errores de red estaba copiada en dos repositorios. | COARSE (basta para el tiempo) y coordenadas redondeadas a 2 decimales. Detecto la denegación permanente con `shouldShowRequestPermissionRationale`. Oculto `name` en el log. `withNetworkErrors` común. Arreglo los avisos de lint (plurales, `tools:locale`, `mipmap-anydpi`). (Diapos 9-10, 14) |
+| 5 | Botón Compartir con el resumen del día y el selector del sistema; Ver en el mapa con la app de mapas del usuario; botón a los ajustes de la app si el permiso se denegó para siempre. | `ExternalIntents.kt` con `ACTION_SEND` + `createChooser`, `ACTION_VIEW` con URI `geo:` y `ACTION_APPLICATION_DETAILS_SETTINGS`; botones en la pantalla y Snackbar. | Sin app de mapas, `startActivity` lanza `ActivityNotFoundException` y cierra la app. `String.format` con idioma español escribe `39,47` y rompe el URI `geo:`. Al volver de Ajustes con el permiso activado no pasaba nada. | `startSafely()` captura la excepción y avisa con un Snackbar. `Locale.ROOT` para las coordenadas. `LifecycleResumeEffect` usa la ubicación al volver si ya hay permiso. El texto compartido no lleva coordenadas. (Diapos 3-4) |
 
 ---
 
@@ -352,3 +353,77 @@ Pulsar «Usar mi ubicación»
   - [ ] Repetir y **Denegar** otra vez → aviso de que Android ya no preguntará. Pulsar de nuevo: no sale el diálogo del sistema.
   - [ ] En Ajustes → Apps → El Tiempo → Permisos, conceder Ubicación y volver: «Usar mi ubicación» muestra el tiempo de tu zona («Mi ubicación»).
   - [ ] Girar el móvil con la explicación abierta: sigue abierta. Girarlo con texto en el buscador: el texto no se pierde.
+
+---
+
+## Paso 5 · Compartir y abrir en el mapa
+
+### Prompt
+
+> **Contexto:** App del tiempo en Kotlin con Compose y MVVM. La pantalla muestra la previsión de un `Place` (ciudad buscada o «Mi ubicación» con coordenadas redondeadas). Ya distingue cuándo el permiso de ubicación se ha denegado para siempre (`LocationMessage.PERMISSION_PERMANENTLY_DENIED`).
+>
+> **Tarea:** Conectar la app con otras apps del móvil:
+> 1. Botón **Compartir**: envía el resumen del día con el selector de apps del sistema.
+> 2. Botón **Ver en el mapa**: abre las coordenadas del lugar en la app de mapas que tenga el usuario, sea cual sea.
+> 3. Si el permiso de ubicación se denegó para siempre, un botón que lleve a los ajustes de la app.
+> 4. Explícame cuáles de esos intents son implícitos y cuáles explícitos.
+>
+> **Restricciones:** Sin librerías nuevas. Si no hay app de mapas, la app no puede cerrarse. El texto compartido sale de `strings.xml` con argumentos (es/en) y lleva solo lo necesario. Los intents se lanzan desde la UI (necesitan `Context`), no desde el ViewModel.
+>
+> **Formato:** Solo los archivos nuevos o cambiados con su ruta, y para cada intent su acción, sus datos y qué pasa si nadie lo atiende.
+
+### Qué generó
+
+- `ui/weather/ExternalIntents.kt`:
+
+| Función | Intent | Datos | Si nadie lo atiende |
+|---|---|---|---|
+| `shareText()` | `ACTION_SEND`, `type = "text/plain"`, envuelto en `Intent.createChooser(...)` | `EXTRA_TEXT` con el resumen | `false` → Snackbar «No hay ninguna app con la que compartir» |
+| `openInMap()` | `ACTION_VIEW` | `geo:0,0?q=lat,lon(Nombre)` | `false` → Snackbar «No hay ninguna app de mapas instalada» |
+| `openAppSettings()` | `Settings.ACTION_APPLICATION_DETAILS_SETTINGS` | `package:com.example.apptiempo` | `false` → Snackbar |
+
+- `buildShareText()`: arma el texto con `share_text` y 6 argumentos (lugar, cielo, temperatura actual, máxima, mínima y lluvia). Si falta la lluvia usa `share_text_no_rain`, y si no hay días, `share_text_now_only`.
+- `WeatherScreen`:
+  - Botones «Compartir» y «Ver en el mapa» bajo los días, como en el diseño.
+  - `SnackbarHost` en el `Scaffold` para los avisos.
+  - `LifecycleResumeEffect`: al volver a la app, si antes se había denegado el permiso y ahora está concedido, usa la ubicación.
+- `PlaceSection`: botón «Abrir ajustes de la app» que solo aparece con `PERMISSION_PERMANENTLY_DENIED`.
+
+**¿Implícitos o explícitos?** Los tres son **implícitos**: dicen *qué* quiero hacer (enviar texto, ver un lugar, ver ajustes) y Android busca qué app lo resuelve. Un intent **explícito** nombra la clase concreta, como `Intent(context, MainActivity::class.java)`. Lo usaré en el paso 7 para que la notificación abra nuestra app.
+
+### Revisa antes de seguir
+
+- **Si no hay app de mapas, ¿la app no se cierra?** No se cierra. `startActivity()` lanza `ActivityNotFoundException` cuando ninguna app atiende el intent. `startSafely()` la captura y devuelve `false`, y la pantalla muestra un Snackbar. No uso `resolveActivity()` para comprobarlo antes, porque desde Android 11 (*package visibility*) devuelve `null` aunque haya apps, salvo que declares `<queries>` en el manifiesto. Capturar la excepción es más sencillo y no hay que declarar nada.
+- **¿El texto compartido sale de `strings.xml` con argumentos?** Sí: `%1$s` lugar, `%2$s` cielo, `%3$d` ahora, `%4$d` máxima, `%5$d` mínima y `%6$d` lluvia. Los argumentos van numerados para que cada idioma pueda ordenarlos a su manera. Ejemplo: «El tiempo hoy en Valencia: Parcialmente nuboso, 18° ahora (máx. 21° / mín. 12°), 10 % de probabilidad de lluvia. Datos: Open-Meteo.com».
+- **¿Hacen falta las coordenadas exactas?** **No**:
+  - El texto compartido **no lleva coordenadas**, solo el nombre del lugar (o «Mi ubicación»). Mandar mi posición a un chat no aporta nada a la previsión y descubre dónde estoy.
+  - Para el mapa sí hacen falta, porque es su función. Las de «Mi ubicación» ya vienen **redondeadas a 2 decimales** (~1 km) desde el paso 4, y las de una ciudad buscada son públicas.
+
+### Qué estaba mal o no entendía
+
+- Sin protección, llamar a `startActivity()` con un `geo:` en un móvil sin app de mapas (por ejemplo, un emulador sin Google Play) **cierra la app** con `ActivityNotFoundException`.
+- **Los decimales dependen del idioma.** `String.format("%.4f", 39.47)` con el móvil en español da `"39,4700"`, y `geo:0,0?q=39,4700,-0,3800` es un URI roto: la coma separa latitud y longitud. Lo comprobé con un programa Java:
+  - con `es-ES`: `39,4700`
+  - con `Locale.ROOT`: `39.4700`
+- El nombre del lugar va en el URI, así que hay que codificarlo con `Uri.encode()`. «Mi ubicación» lleva espacio y tilde, y un nombre con paréntesis rompería el formato.
+- **No entendía** por qué al volver de Ajustes, después de activar el permiso, la app seguía mostrando «permiso denegado»: nadie volvía a comprobarlo.
+- Lint recomendaba `String.toUri()` (KTX) en vez de `Uri.parse()`.
+
+### Qué cambié y por qué
+
+- `startSafely()`: captura `ActivityNotFoundException` y avisa con un Snackbar en vez de cerrar la app.
+- `String.format(Locale.ROOT, ...)` para las coordenadas y `Uri.encode()` para la etiqueta.
+- `LifecycleResumeEffect`: al volver a la app comprueba el permiso, y si ahora está concedido usa la ubicación directamente.
+- `createChooser`: siempre sale el selector, aunque el usuario tenga una app «por defecto» para compartir.
+- `toUri()` en vez de `Uri.parse()`.
+
+### Qué probé
+
+- `./gradlew assembleDebug assembleRelease lintDebug`: compila, lint da 0 errores y ningún aviso aparte de los de versiones nuevas.
+- Formato de decimales: la comprobación de `es-ES` frente a `Locale.ROOT` de la sección anterior.
+- **En el emulador (el «Funciona si»):**
+  - [ ] **Compartir** → sale el selector → elegir una app de mensajería (o Gmail/Mensajes en el emulador) → el texto llega con el resumen y sin coordenadas.
+  - [ ] **Ver en el mapa** → se abre Google Maps con la chincheta en la ciudad o en «Mi ubicación».
+  - [ ] En un emulador **sin** app de mapas: aparece el Snackbar y la app sigue abierta.
+  - [ ] Denegar el permiso dos veces → aparece «Abrir ajustes de la app» → abre la pantalla de la app en Ajustes → conceder Ubicación → volver: se muestra el tiempo de «Mi ubicación».
+  - [ ] Con el móvil en inglés: el texto compartido sale en inglés.

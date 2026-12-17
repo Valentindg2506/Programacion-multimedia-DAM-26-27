@@ -32,4 +32,32 @@
     <string name="condition_rain">Rain</string>
     <string name="condition_snow">Snow</string>
     <string name="condition_storm">Thunderstorm</string>
+
+    <!-- Search and location -->
+    <string name="search_city_label">Search city</string>
+    <string name="search">Search</string>
+    <string name="use_my_location">Use my location</string>
+    <string name="locating">Finding your location…</string>
+    <string name="my_location">My location</string>
+    <string name="search_error_empty">Type the name of a city.</string>
+    <plurals name="search_error_too_short">
+        <item quantity="one">Type at least %1$d letter.</item>
+        <item quantity="other">Type at least %1$d letters.</item>
+    </plurals>
+    <plurals name="search_error_too_long">
+        <item quantity="one">The name is too long (maximum %1$d character).</item>
+        <item quantity="other">The name is too long (maximum %1$d characters).</item>
+    </plurals>
+    <string name="search_error_invalid_characters">Use only letters, spaces, hyphens or apostrophes.</string>
+    <string name="search_error_no_results">We couldn\'t find any city with that name.</string>
+    <string name="search_error_network">The search failed. Check your connection and try again.</string>
+
+    <!-- Location permission -->
+    <string name="location_rationale_title">Use your location?</string>
+    <string name="location_rationale_text">We use your approximate location only to show you the weather where you are. We don\'t store or share it. If you prefer not to, you can search for a city.</string>
+    <string name="location_rationale_confirm">Continue</string>
+    <string name="location_rationale_dismiss">Not now</string>
+    <string name="location_denied">No location permission. You can search for a city above.</string>
+    <string name="location_permanently_denied">You denied the location permission and Android won\'t ask again. You can enable it in the app settings or search for a city.</string>
+    <string name="location_unavailable">We couldn\'t get your location. Make sure location is turned on, or search for a city.</string>
 </resources>

@@ -7,7 +7,8 @@ import java.time.LocalDate
  * No depende de Android ni de cómo llegan los datos: no sabe nada de Retrofit ni del JSON.
  */
 data class Forecast(
-    val locationName: String,
+    /** Lugar al que corresponde la previsión. */
+    val place: Place,
     val current: CurrentWeather,
     val days: List<DailyForecast>,
 )

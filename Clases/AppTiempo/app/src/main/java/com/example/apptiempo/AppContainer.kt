@@ -1,7 +1,13 @@
 package com.example.apptiempo
 
+import android.content.Context
+import com.example.apptiempo.data.OpenMeteoPlaceRepository
 import com.example.apptiempo.data.OpenMeteoWeatherRepository
+import com.example.apptiempo.data.PlaceRepository
 import com.example.apptiempo.data.WeatherRepository
+import com.example.apptiempo.data.location.FusedLocationProvider
+import com.example.apptiempo.data.location.LocationProvider
+import com.example.apptiempo.data.remote.GeocodingApi
 import com.example.apptiempo.data.remote.OpenMeteoApi
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -14,8 +20,10 @@ import java.util.concurrent.TimeUnit
 /**
  * Inyección de dependencias manual: aquí se crean las piezas compartidas de la app
  * (una sola instancia de cada una) y los ViewModels las piden desde aquí.
+ *
+ * @param context contexto de la Application (no de una Activity, para no retenerla en memoria).
  */
-class AppContainer {
+class AppContainer(context: Context) {
 
     // Ignora los campos del JSON que no estén en los DTO (p. ej. "generationtime_ms").
     private val json = Json { ignoreUnknownKeys = true }
@@ -31,23 +39,29 @@ class AppContainer {
                 addInterceptor(
                     HttpLoggingInterceptor().apply {
                         level = HttpLoggingInterceptor.Level.BASIC // método, URL, código y tiempo
-                        // La URL lleva las coordenadas del usuario: no se escriben en Logcat.
-                        redactQueryParams("latitude", "longitude")
+                        // La URL lleva datos del usuario (dónde está, qué busca): no se escriben en Logcat.
+                        redactQueryParams("latitude", "longitude", "name")
                     },
                 )
             }
         }
         .build()
 
-    private val retrofit = Retrofit.Builder()
-        .baseUrl(OpenMeteoApi.BASE_URL)
+    private val converterFactory = json.asConverterFactory("application/json".toMediaType())
+
+    /** Crea un Retrofit para un servidor. Ambos comparten el mismo OkHttpClient (y su configuración). */
+    private fun retrofit(baseUrl: String): Retrofit = Retrofit.Builder()
+        .baseUrl(baseUrl)
         .client(okHttpClient)
-        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .addConverterFactory(converterFactory)
         .build()
 
-    private val openMeteoApi: OpenMeteoApi = retrofit.create(OpenMeteoApi::class.java)
+    private val openMeteoApi = retrofit(OpenMeteoApi.BASE_URL).create(OpenMeteoApi::class.java)
+    private val geocodingApi = retrofit(GeocodingApi.BASE_URL).create(GeocodingApi::class.java)
 
     val weatherRepository: WeatherRepository = OpenMeteoWeatherRepository(openMeteoApi)
+    val placeRepository: PlaceRepository = OpenMeteoPlaceRepository(geocodingApi)
+    val locationProvider: LocationProvider = FusedLocationProvider(context)
 
     private companion object {
         const val CONNECT_TIMEOUT_S = 10L

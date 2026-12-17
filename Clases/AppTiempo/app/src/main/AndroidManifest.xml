@@ -3,6 +3,8 @@
 
     <!-- Para pedir la previsión a Open-Meteo. Permiso «normal»: se concede al instalar, sin preguntar. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Ubicación aproximada (~1-3 km): suficiente para el tiempo. Permiso peligroso: se pide al usarlo. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
         android:name=".WeatherApplication"

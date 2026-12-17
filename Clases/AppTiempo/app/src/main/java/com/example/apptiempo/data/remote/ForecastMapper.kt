@@ -3,6 +3,7 @@ package com.example.apptiempo.data.remote
 import com.example.apptiempo.data.model.CurrentWeather
 import com.example.apptiempo.data.model.DailyForecast
 import com.example.apptiempo.data.model.Forecast
+import com.example.apptiempo.data.model.Place
 import com.example.apptiempo.data.model.WeatherCondition
 import com.example.apptiempo.data.remote.dto.ForecastResponse
 import kotlinx.serialization.SerializationException
@@ -13,7 +14,7 @@ import java.time.format.DateTimeParseException
  * Convierte la respuesta de Open-Meteo al modelo de la app.
  * @throws SerializationException si los datos no son coherentes.
  */
-fun ForecastResponse.toForecast(locationName: String): Forecast {
+fun ForecastResponse.toForecast(place: Place): Forecast {
     // Todas las listas diarias deben tener un elemento por día; si no, la respuesta está mal formada.
     val sizes = with(daily) {
         setOf(time.size, weatherCode.size, temperatureMax.size, temperatureMin.size, precipitationProbabilityMax.size)
@@ -30,7 +31,7 @@ fun ForecastResponse.toForecast(locationName: String): Forecast {
         )
     }
     return Forecast(
-        locationName = locationName,
+        place = place,
         current = CurrentWeather(
             temperature = current.temperature,
             condition = wmoCodeToCondition(current.weatherCode),

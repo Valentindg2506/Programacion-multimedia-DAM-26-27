@@ -1,5 +1,10 @@
 package com.example.apptiempo.ui.weather
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,9 +29,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,23 +52,81 @@ import com.example.apptiempo.R
 import com.example.apptiempo.data.fake.FakeData
 import com.example.apptiempo.data.model.DailyForecast
 import com.example.apptiempo.data.model.Forecast
+import com.example.apptiempo.data.model.Place
 import com.example.apptiempo.ui.theme.AppTiempoTheme
 import java.time.format.TextStyle
 import kotlin.math.roundToInt
 
 /**
- * Pantalla con estado: obtiene el ViewModel y le pasa el estado a [WeatherContent].
+ * Pantalla con estado: obtiene el ViewModel, gestiona el permiso de ubicación
+ * y le pasa el estado a [WeatherContent].
  */
 @Composable
 fun WeatherScreen(
     viewModel: WeatherViewModel = viewModel(factory = WeatherViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val searchState by viewModel.searchState.collectAsStateWithLifecycle()
+    val locationState by viewModel.locationState.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+
+    // rememberSaveable: si se gira el móvil con el diálogo abierto, sigue abierto.
+    var showRationale by rememberSaveable { mutableStateOf(false) }
+
+    // Lanza el diálogo del sistema para pedir el permiso y recibe la respuesta del usuario.
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.onLocationPermissionGranted()
+        } else {
+            // Si tras denegar Android ya no recomienda explicar el permiso, es que no volverá a preguntar:
+            // el usuario lo ha denegado dos veces (o marcó «No volver a preguntar»).
+            val permanently = activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, LOCATION_PERMISSION)
+            viewModel.onLocationPermissionDenied(permanently)
+        }
+    }
+
+    val onUseMyLocation = {
+        val alreadyGranted = ContextCompat.checkSelfPermission(context, LOCATION_PERMISSION) ==
+            PackageManager.PERMISSION_GRANTED
+        when {
+            alreadyGranted -> viewModel.onLocationPermissionGranted()
+            // Ya sabemos que Android no mostrará el diálogo: no tiene sentido volver a explicarlo.
+            locationState.message == LocationMessage.PERMISSION_PERMANENTLY_DENIED ->
+                viewModel.onLocationPermissionDenied(permanently = true)
+            // Primero se explica para qué lo queremos; el permiso se pide al pulsar «Continuar».
+            else -> showRationale = true
+        }
+    }
+
+    if (showRationale) {
+        LocationRationaleDialog(
+            onConfirm = {
+                showRationale = false
+                permissionLauncher.launch(LOCATION_PERMISSION)
+            },
+            onDismiss = { showRationale = false },
+        )
+    }
+
     WeatherContent(
         uiState = uiState,
+        searchState = searchState,
+        locationState = locationState,
         onRetry = viewModel::loadForecast,
+        onQueryChange = viewModel::onQueryChange,
+        onSearch = viewModel::searchCity,
+        onPlaceSelected = viewModel::onPlaceSelected,
+        onUseMyLocation = onUseMyLocation,
     )
 }
+
+/** Ubicación aproximada: para el tiempo no hace falta la exacta. */
+private const val LOCATION_PERMISSION = Manifest.permission.ACCESS_COARSE_LOCATION
 
 /**
  * Pantalla sin estado: solo dibuja lo que recibe. Así se puede previsualizar cada estado.
@@ -67,27 +136,44 @@ fun WeatherContent(
     uiState: WeatherUiState,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    searchState: SearchUiState = SearchUiState(),
+    locationState: LocationUiState = LocationUiState(),
+    onQueryChange: (String) -> Unit = {},
+    onSearch: () -> Unit = {},
+    onPlaceSelected: (Place) -> Unit = {},
+    onUseMyLocation: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            when (uiState) {
-                WeatherUiState.Loading -> LoadingState()
-                is WeatherUiState.Success -> ForecastContent(uiState.forecast, onRefresh = onRetry)
-                is WeatherUiState.Error -> MessageState(
-                    message = errorMessage(uiState),
-                    onRetry = onRetry,
-                )
-                WeatherUiState.Empty -> MessageState(
-                    message = stringResource(R.string.empty_forecast),
-                    onRetry = onRetry,
-                )
+            PlaceSection(
+                searchState = searchState,
+                locationState = locationState,
+                onQueryChange = onQueryChange,
+                onSearch = onSearch,
+                onPlaceSelected = onPlaceSelected,
+                onUseMyLocation = onUseMyLocation,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp),
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                when (uiState) {
+                    WeatherUiState.Loading -> LoadingState()
+                    is WeatherUiState.Success -> ForecastContent(uiState.forecast, onRefresh = onRetry)
+                    is WeatherUiState.Error -> MessageState(
+                        message = errorMessage(uiState),
+                        onRetry = onRetry,
+                    )
+                    WeatherUiState.Empty -> MessageState(
+                        message = stringResource(R.string.empty_forecast),
+                        onRetry = onRetry,
+                    )
+                }
             }
         }
     }
@@ -175,10 +261,22 @@ private fun ForecastContent(forecast: Forecast, onRefresh: () -> Unit) {
 private fun CurrentWeatherHeader(forecast: Forecast) {
     Column {
         Text(
-            text = forecast.locationName,
+            // La ubicación del usuario no tiene nombre (Open-Meteo no hace geocodificación inversa).
+            text = if (forecast.place.isCurrentLocation) {
+                stringResource(R.string.my_location)
+            } else {
+                forecast.place.name
+            },
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
         )
+        if (forecast.place.region.isNotEmpty()) {
+            Text(
+                text = forecast.place.region,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

@@ -6,38 +6,54 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.apptiempo.WeatherApplication
+import com.example.apptiempo.data.PlaceRepository
 import com.example.apptiempo.data.WeatherException
 import com.example.apptiempo.data.WeatherRepository
+import com.example.apptiempo.data.location.LocationException
+import com.example.apptiempo.data.location.LocationProvider
 import com.example.apptiempo.data.model.Place
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
  * Guarda el estado de la pantalla del tiempo.
  * Sobrevive a los cambios de configuración (girar, cambiar idioma), así que el estado no se pierde.
+ *
+ * No sabe nada de permisos ni de Activities: la UI pide el permiso y avisa al ViewModel del resultado.
  */
 class WeatherViewModel(
-    private val repository: WeatherRepository,
+    private val weatherRepository: WeatherRepository,
+    private val placeRepository: PlaceRepository,
+    private val locationProvider: LocationProvider,
 ) : ViewModel() {
 
     // Privado y mutable dentro; público y de solo lectura fuera.
     private val _uiState = MutableStateFlow<WeatherUiState>(WeatherUiState.Loading)
     val uiState: StateFlow<WeatherUiState> = _uiState.asStateFlow()
 
-    private var loadJob: Job? = null
+    private val _searchState = MutableStateFlow(SearchUiState())
+    val searchState: StateFlow<SearchUiState> = _searchState.asStateFlow()
 
-    // De momento, coordenadas fijas. En el paso 4 vendrán de la ubicación o de una búsqueda.
-    private val place = Place.DEFAULT
+    private val _locationState = MutableStateFlow(LocationUiState())
+    val locationState: StateFlow<LocationUiState> = _locationState.asStateFlow()
+
+    private var loadJob: Job? = null
+    private var searchJob: Job? = null
+    private var locationJob: Job? = null
+
+    /** Lugar de la previsión que se muestra. Al reintentar se vuelve a pedir el mismo. */
+    private var place: Place = Place.DEFAULT
 
     init {
         loadForecast()
     }
 
     /**
-     * Pide la previsión. Se usa al arrancar, al pulsar «Reintentar» y al pulsar «Actualizar».
+     * Pide la previsión del lugar actual. Se usa al arrancar, al pulsar «Reintentar» y al pulsar «Actualizar».
      * Siempre pasa primero por «cargando», también al reintentar tras un error.
      */
     fun loadForecast() {
@@ -45,7 +61,7 @@ class WeatherViewModel(
         _uiState.value = WeatherUiState.Loading
         loadJob = viewModelScope.launch {
             _uiState.value = try {
-                val forecast = repository.getForecast(place)
+                val forecast = weatherRepository.getForecast(place)
                 if (forecast.days.isEmpty()) {
                     WeatherUiState.Empty
                 } else {
@@ -58,6 +74,82 @@ class WeatherViewModel(
         }
     }
 
+    // ---------- Búsqueda de ciudad ----------
+
+    fun onQueryChange(query: String) {
+        // Al escribir se borra el error anterior para no mostrar un aviso que ya no aplica.
+        _searchState.update { it.copy(query = query, error = null) }
+    }
+
+    fun searchCity() {
+        val query = _searchState.value.query.trim()
+        // Se valida ANTES de llamar a la API.
+        val validationError = validateCityQuery(query)
+        if (validationError != null) {
+            _searchState.update { it.copy(error = validationError, results = emptyList()) }
+            return
+        }
+
+        searchJob?.cancel()
+        _searchState.update { it.copy(isSearching = true, error = null, results = emptyList()) }
+        searchJob = viewModelScope.launch {
+            try {
+                val results = placeRepository.searchPlaces(query)
+                _searchState.update {
+                    it.copy(
+                        isSearching = false,
+                        results = results,
+                        error = if (results.isEmpty()) SearchError.NO_RESULTS else null,
+                    )
+                }
+            } catch (e: WeatherException) {
+                _searchState.update { it.copy(isSearching = false, error = SearchError.NETWORK) }
+            }
+        }
+    }
+
+    /** El usuario ha elegido una ciudad de la lista de resultados. */
+    fun onPlaceSelected(selected: Place) {
+        _searchState.value = SearchUiState() // limpia el buscador
+        _locationState.value = LocationUiState()
+        place = selected
+        loadForecast()
+    }
+
+    // ---------- Ubicación ----------
+
+    /** Hay permiso de ubicación (ya estaba concedido o el usuario acaba de aceptarlo). */
+    fun onLocationPermissionGranted() {
+        locationJob?.cancel()
+        _locationState.value = LocationUiState(isLocating = true)
+        locationJob = viewModelScope.launch {
+            try {
+                place = locationProvider.getCurrentPlace()
+                _locationState.value = LocationUiState()
+                _searchState.value = SearchUiState()
+                loadForecast()
+            } catch (e: LocationException) {
+                // Sin posición: se queda la previsión que había y se explica por qué.
+                _locationState.value = LocationUiState(message = LocationMessage.UNAVAILABLE)
+            }
+        }
+    }
+
+    /**
+     * El usuario ha denegado el permiso. La app sigue funcionando: se mantiene la previsión que había
+     * y se le invita a buscar una ciudad.
+     * @param permanently true si Android ya no volverá a mostrar el diálogo (denegado dos veces).
+     */
+    fun onLocationPermissionDenied(permanently: Boolean) {
+        _locationState.value = LocationUiState(
+            message = if (permanently) {
+                LocationMessage.PERMISSION_PERMANENTLY_DENIED
+            } else {
+                LocationMessage.PERMISSION_DENIED
+            },
+        )
+    }
+
     /** Traduce el error de datos a un error de pantalla. El `when` es exhaustivo: si se añade un caso, no compila. */
     private fun WeatherException.toUiError(): WeatherUiState.Error = when (this) {
         is WeatherException.NoConnection -> WeatherUiState.Error(ErrorType.NO_CONNECTION)
@@ -68,11 +160,15 @@ class WeatherViewModel(
     }
 
     companion object {
-        /** Crea el ViewModel pasándole el repositorio del AppContainer. */
+        /** Crea el ViewModel con las dependencias del AppContainer. */
         val Factory = viewModelFactory {
             initializer {
-                val app = this[APPLICATION_KEY] as WeatherApplication
-                WeatherViewModel(app.container.weatherRepository)
+                val container = (this[APPLICATION_KEY] as WeatherApplication).container
+                WeatherViewModel(
+                    weatherRepository = container.weatherRepository,
+                    placeRepository = container.placeRepository,
+                    locationProvider = container.locationProvider,
+                )
             }
         }
     }

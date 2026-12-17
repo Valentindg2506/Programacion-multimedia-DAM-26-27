@@ -10,6 +10,7 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
 | 1 | Esqueleto Compose + MVVM con modelo de previsión, ViewModel con `StateFlow`, 4 estados con datos falsos y textos en `strings.xml` (es/en). | Proyecto copiado de la plantilla de Android Studio: `minSdk 24`, dependencias de test (JUnit, Espresso, ui-test), colores dinámicos y un `Text("Hello Android")` en `MainActivity`. | `LocalDate` (`java.time`) no existe por debajo de la API 26. Las dependencias de test no se usan. Los colores dinámicos cambian el diseño según el fondo de pantalla. Si el modelo guarda textos, no se traducen al cambiar el idioma. | `minSdk 26`; quito las dependencias de test; tema sin color dinámico; el modelo usa el enum `WeatherCondition` y el error guarda un `ErrorType`, y la UI elige el texto con `stringResource`. (Diapos 7-13, 20-21) |
 | 2 | Pedir la previsión a Open-Meteo con Retrofit + OkHttp + conversor JSON desde una corrutina del ViewModel, para coordenadas fijas, y traducir el código del tiempo a texto e icono propios. | `OpenMeteoApi` (Retrofit), DTOs `@Serializable`, mapper, `OpenMeteoWeatherRepository`, permiso INTERNET e icono dibujado con `Canvas`. | El ViewModel solo capturaba `IOException`: un error 500 (`HttpException`) o un JSON raro (`SerializationException`) cerrarían la app. La API puede devolver `null` en la probabilidad de lluvia. El JSON trae campos que no están en los DTO. | El repositorio convierte esas excepciones en `IOException` (así el ViewModel no conoce Retrofit). `List<Int?>` para la lluvia. `ignoreUnknownKeys = true`. `timezone=auto` para que los días sean los locales. (Diapos 6, 9, 11) |
 | 3 | Distinguir sin conexión, tiempo agotado, error del servidor y respuesta mal formada, con un mensaje para cada caso en `strings.xml` y botón Reintentar; tiempos de espera en OkHttp y logs solo en debug. | `WeatherException` (sealed) con un caso por error, el repositorio traduce cada excepción, `ErrorType` en la UI, timeouts y `HttpLoggingInterceptor` con `BuildConfig.DEBUG`. | El paso 2 lo convertía todo en `IOException`: un mensaje para todo. El orden de los `catch` importa (`SocketTimeoutException` es una `IOException`). Si las listas del JSON tenían distinto tamaño, el mapper lanzaba `IndexOutOfBounds` sin capturar. El log `BASIC` escribe la URL con las coordenadas. | Un tipo propio por caso, sin `catch (e: Exception)`. El mapper valida tamaños y fechas. `redactQueryParams` tapa `latitude` y `longitude` (requiere OkHttp 5). `buildConfig = true` (en AGP 8+ viene apagado). (Diapos 10, 12) |
+| 4 | Obtener la ubicación con Fused Location y el permiso que baste, pedido al pulsar «Usar mi ubicación» tras explicar para qué; si se deniega, buscar una ciudad con el texto validado. | `ACCESS_COARSE_LOCATION`, `FusedLocationProvider` con `getCurrentLocation`, diálogo explicativo + `RequestPermission`, buscador con la API de geocoding de Open-Meteo y `validateCityQuery`. | `getCurrentLocation` devuelve `null` si la ubicación del móvil está apagada. Tras denegar dos veces Android no vuelve a mostrar el diálogo. El log de OkHttp también escribía el texto buscado (`name=`). La traducción de errores de red estaba copiada en dos repositorios. | COARSE (basta para el tiempo) y coordenadas redondeadas a 2 decimales. Detecto la denegación permanente con `shouldShowRequestPermissionRationale`. Oculto `name` en el log. `withNetworkErrors` común. Arreglo los avisos de lint (plurales, `tools:locale`, `mipmap-anydpi`). (Diapos 9-10, 14) |
 
 ---
 
@@ -248,3 +249,106 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
   - [ ] Abrir la app en **modo avión**: aparece «No hay conexión a internet…».
   - [ ] Quitar el modo avión y pulsar **Reintentar**: sale «Cargando…» y después la previsión.
   - [ ] Girar la pantalla con el error visible: el error se mantiene.
+
+---
+
+## Paso 4 · El tiempo donde estoy
+
+### Prompt
+
+> **Contexto:** App del tiempo en Kotlin con Compose y MVVM. Ya pide la previsión a Open-Meteo para un `Place` fijo (Valencia) y distingue los errores de red con `WeatherException`. El ViewModel no conoce Retrofit ni Android, y las dependencias se crean en `AppContainer`.
+>
+> **Tarea:** Usar la ubicación del usuario, pidiendo el permiso justo cuando hace falta:
+> 1. Fused Location Provider con el permiso **mínimo** que baste para dar el tiempo. Explícame por qué ese y no el otro.
+> 2. El permiso se pide en tiempo de ejecución **al pulsar «Usar mi ubicación»**, no al abrir la app.
+> 3. Antes de pedirlo, un diálogo que explique para qué se usa. El del sistema solo sale si el usuario pulsa «Continuar».
+> 4. Si lo deniega, la app sigue funcionando: puede buscar una ciudad (API de geocoding de Open-Meteo) y elegirla de una lista.
+> 5. Distingue denegar una vez de denegar dos veces («no volver a preguntar») y explica qué hace Android en cada caso.
+> 6. Valida el texto de búsqueda (vacío, longitud, caracteres) **antes** de llamar a la API.
+>
+> **Restricciones:** Solo `play-services-location` como librería nueva, sin la librería de permisos de Accompanist. El ViewModel no recibe `Activity` ni `Context`: la UI pide el permiso y le avisa del resultado. La ubicación no puede aparecer en Logcat. Textos en `strings.xml` (es/en).
+>
+> **Formato:** Solo los archivos nuevos o cambiados con su ruta, los permisos del manifiesto y las dependencias nuevas explicando cada una.
+
+### Qué generó
+
+- **Permiso:** `ACCESS_COARSE_LOCATION`, y solo ese.
+- **Dependencia:** `com.google.android.gms:play-services-location:21.4.0`, para el Fused Location Provider.
+- **Datos:**
+  - `data/location/LocationProvider.kt`: la interfaz, `LocationException` (`PermissionMissing`, `Unavailable`) y `FusedLocationProvider`. Usa `getCurrentLocation(PRIORITY_BALANCED_POWER_ACCURACY)` envuelto en `suspendCancellableCoroutine`; si la corrutina se cancela, cancela también la petición.
+  - `data/remote/GeocodingApi.kt` y `dto/GeocodingResponse.kt`: `GET v1/search` en `https://geocoding-api.open-meteo.com/`.
+  - `data/PlaceRepository.kt`: `OpenMeteoPlaceRepository` (nombre, región y país).
+  - `data/remote/NetworkErrors.kt`: `withNetworkErrors { }`, la traducción de excepciones del paso 3, que ahora comparten los dos repositorios.
+- **Modelo:** `Place` gana `region` e `isCurrentLocation`. `Forecast` guarda el `Place` entero en vez de solo el nombre.
+- **UI:**
+  - `ui/weather/SearchUiState.kt`: `SearchUiState`, `SearchError`, `LocationUiState`, `LocationMessage` y `validateCityQuery()`.
+  - `ui/weather/PlaceSection.kt`: buscador, lista de resultados, botón «Usar mi ubicación», avisos y `LocationRationaleDialog`.
+  - `WeatherScreen`: `rememberLauncherForActivityResult(RequestPermission())`, el diálogo explicativo con `rememberSaveable` y la detección de la denegación permanente.
+- **ViewModel:** `searchCity()`, `onPlaceSelected()`, `onLocationPermissionGranted()` y `onLocationPermissionDenied(permanently)`.
+
+**Flujo del permiso:**
+
+```
+Pulsar «Usar mi ubicación»
+ ├─ ¿Ya concedido?                    → pedir posición → previsión de «Mi ubicación»
+ ├─ ¿Ya sabemos que es permanente?    → aviso «actívalo en Ajustes o busca una ciudad»
+ └─ Si no                             → diálogo propio «¿Usar tu ubicación?»
+       ├─ «Ahora no»                  → no pasa nada; se puede buscar ciudad
+       └─ «Continuar»                 → diálogo del SISTEMA
+             ├─ Permitir              → pedir posición → previsión
+             └─ Denegar
+                  ├─ shouldShowRequestPermissionRationale = true  → 1.ª vez: «puedes buscar una ciudad»
+                  └─ shouldShowRequestPermissionRationale = false → 2.ª vez: «Android ya no preguntará…»
+```
+
+### Revisa antes de seguir
+
+- **¿COARSE o FINE?** **COARSE.** Da una posición de unos 1-3 km, más que suficiente: la previsión de Open-Meteo trabaja con celdas de varios km, así que con FINE (unos metros, GPS) la previsión sería la misma. Pedir menos permiso significa menos datos personales, que el usuario confíe más y gastar menos batería (no enciende el GPS). Además, desde Android 12 el usuario puede elegir «Aproximada» aunque pidas FINE, y la app tendría que funcionar igual. Por si acaso, redondeo las coordenadas a 2 decimales (~1 km) antes de enviarlas a la API.
+- **¿Qué pasa si el usuario lo deniega dos veces?** Desde Android 11, la segunda denegación cuenta como «no volver a preguntar»: si vuelves a llamar a `launch()`, el sistema **no muestra el diálogo** y devuelve «denegado» al instante. La app lo detecta porque `shouldShowRequestPermissionRationale()` devuelve `false` justo después de denegar. Entonces no vuelve a mostrar la explicación: avisa de que solo se puede activar en los ajustes de la app (el botón a Ajustes llega en el paso 5) y de que puede buscar una ciudad. Antes de pedirlo, la app siempre comprueba `checkSelfPermission`, por si el usuario lo activó a mano en Ajustes.
+- **¿El texto de búsqueda se valida antes de llamar a la API?** Sí. `validateCityQuery()` corre en `searchCity()` antes de lanzar la corrutina: vacío o solo espacios, menos de 2 letras (Open-Meteo no busca con 1), más de 50 caracteres y caracteres no válidos. Se admiten letras de cualquier idioma, espacios, `-`, `'` y `.`. Si no pasa, no se hace ninguna petición y el campo muestra el error.
+- **¿La ubicación aparece en Logcat?** No. No hay ningún `Log` ni `println` en el código (lo busqué). El interceptor de OkHttp solo existe en debug y tapa `latitude`, `longitude` y ahora también `name` (lo que busca el usuario).
+
+### Qué estaba mal o no entendía
+
+- **No entendía** por qué Android no volvía a mostrar el diálogo tras denegar dos veces. Es una protección contra las apps que insisten. La única pista es `shouldShowRequestPermissionRationale()`: antes de la primera petición también devuelve `false`, así que solo sirve para detectar el caso «permanente» **justo después** de una denegación.
+- `getCurrentLocation()` puede devolver `null`, por ejemplo con la ubicación del sistema desactivada o en un emulador sin posición. Sin comprobarlo, la app intentaría pedir el tiempo de una ubicación nula.
+- El Fused Location Provider necesita **Google Play Services**. En un emulador con imagen «AOSP» (sin Google) falla, y eso también se trata como «ubicación no disponible» en lugar de cerrar la app.
+- El buscador manda en la URL lo que escribe el usuario (`name=`). Es un dato suyo, así que también lo oculto en el log.
+- Al añadir el segundo repositorio, la traducción de excepciones del paso 3 quedaba copiada en dos sitios.
+- Lint avisaba de:
+  - «%d letras» debería ser un `<plurals>`.
+  - `mipmap-anydpi-v26` sobra con `minSdk 26`.
+  - «momento» estaba mal escrito: lint revisaba `values/` como si fuera inglés.
+
+### Qué cambié y por qué
+
+- Si no hay posición, `LocationException.Unavailable` muestra el aviso «Comprueba que la ubicación del móvil está activada…» y se queda la previsión anterior.
+- `redactQueryParams("latitude", "longitude", "name")`.
+- `withNetworkErrors { }` en `data/remote/NetworkErrors.kt`, usado por los dos repositorios.
+- Los dos Retrofit (previsión y geocoding) comparten un único `OkHttpClient`, con los mismos timeouts y logs.
+- `<plurals>` para los mensajes con números (en español con `one`, `many` y `other`).
+- `tools:locale="es"` en `values/strings.xml`.
+- Renombré `mipmap-anydpi-v26` a `mipmap-anydpi`.
+- El `Context` que recibe `AppContainer` es el de la `Application`, no el de una `Activity`, para no retener la `Activity` en memoria.
+
+### Qué probé
+
+- `./gradlew assembleDebug assembleRelease lintDebug`: compila. Lint da 0 errores, y los únicos avisos que quedan piden subir versiones; mantengo las del proyecto de clase.
+- **Validación**, con un test temporal (luego borrado):
+
+| Texto | Resultado |
+|---|---|
+| `""`, `"   "` | `EMPTY` |
+| `"V"` | `TOO_SHORT` |
+| 51 letras | `TOO_LONG` |
+| `"Valencia123"`, `"<script>"` | `INVALID_CHARACTERS` |
+| `" Valencia "`, `"L'Alcúdia"`, `"São Paulo"`, `"St. Louis"` | válido |
+
+- **Búsqueda real:** «Valencia» devuelve 5 resultados con región y país (España, Venezuela, Estados Unidos, Filipinas, Ecuador). «xqzwv» devuelve una lista vacía, y la app muestra «No hemos encontrado ninguna ciudad».
+- **En el emulador:** usa una imagen con **Google Play** y fija la posición en *Extended controls → Location*.
+  - [ ] Al abrir la app **no** se pide ningún permiso.
+  - [ ] «Usar mi ubicación» → sale la explicación → «Ahora no» → no pasa nada.
+  - [ ] «Usar mi ubicación» → «Continuar» → **Denegar** → aviso «puedes buscar una ciudad». Buscar «Madrid», elegirla y ver su previsión (el «Funciona si»).
+  - [ ] Repetir y **Denegar** otra vez → aviso de que Android ya no preguntará. Pulsar de nuevo: no sale el diálogo del sistema.
+  - [ ] En Ajustes → Apps → El Tiempo → Permisos, conceder Ubicación y volver: «Usar mi ubicación» muestra el tiempo de tu zona («Mi ubicación»).
+  - [ ] Girar el móvil con la explicación abierta: sigue abierta. Girarlo con texto en el buscador: el texto no se pierde.

@@ -12,6 +12,7 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
 | 3 | Distinguir sin conexión, tiempo agotado, error del servidor y respuesta mal formada, con un mensaje para cada caso en `strings.xml` y botón Reintentar; tiempos de espera en OkHttp y logs solo en debug. | `WeatherException` (sealed) con un caso por error, el repositorio traduce cada excepción, `ErrorType` en la UI, timeouts y `HttpLoggingInterceptor` con `BuildConfig.DEBUG`. | El paso 2 lo convertía todo en `IOException`: un mensaje para todo. El orden de los `catch` importa (`SocketTimeoutException` es una `IOException`). Si las listas del JSON tenían distinto tamaño, el mapper lanzaba `IndexOutOfBounds` sin capturar. El log `BASIC` escribe la URL con las coordenadas. | Un tipo propio por caso, sin `catch (e: Exception)`. El mapper valida tamaños y fechas. `redactQueryParams` tapa `latitude` y `longitude` (requiere OkHttp 5). `buildConfig = true` (en AGP 8+ viene apagado). (Diapos 10, 12) |
 | 4 | Obtener la ubicación con Fused Location y el permiso que baste, pedido al pulsar «Usar mi ubicación» tras explicar para qué; si se deniega, buscar una ciudad con el texto validado. | `ACCESS_COARSE_LOCATION`, `FusedLocationProvider` con `getCurrentLocation`, diálogo explicativo + `RequestPermission`, buscador con la API de geocoding de Open-Meteo y `validateCityQuery`. | `getCurrentLocation` devuelve `null` si la ubicación del móvil está apagada. Tras denegar dos veces Android no vuelve a mostrar el diálogo. El log de OkHttp también escribía el texto buscado (`name=`). La traducción de errores de red estaba copiada en dos repositorios. | COARSE (basta para el tiempo) y coordenadas redondeadas a 2 decimales. Detecto la denegación permanente con `shouldShowRequestPermissionRationale`. Oculto `name` en el log. `withNetworkErrors` común. Arreglo los avisos de lint (plurales, `tools:locale`, `mipmap-anydpi`). (Diapos 9-10, 14) |
 | 5 | Botón Compartir con el resumen del día y el selector del sistema; Ver en el mapa con la app de mapas del usuario; botón a los ajustes de la app si el permiso se denegó para siempre. | `ExternalIntents.kt` con `ACTION_SEND` + `createChooser`, `ACTION_VIEW` con URI `geo:` y `ACTION_APPLICATION_DETAILS_SETTINGS`; botones en la pantalla y Snackbar. | Sin app de mapas, `startActivity` lanza `ActivityNotFoundException` y cierra la app. `String.format` con idioma español escribe `39,47` y rompe el URI `geo:`. Al volver de Ajustes con el permiso activado no pasaba nada. | `startSafely()` captura la excepción y avisa con un Snackbar. `Locale.ROOT` para las coordenadas. `LifecycleResumeEffect` usa la ubicación al volver si ya hay permiso. El texto compartido no lleva coordenadas. (Diapos 3-4) |
+| 6 | Detectar una sacudida con el acelerómetro (`SensorManager`), con umbral y tiempo mínimo entre sacudidas; listener registrado al mostrarse la pantalla y quitado al salir; feedback inmediato; opcional barómetro. | `ShakeDetector` (fuerza en g ≥ 2,5 y ≥ 1 s entre sacudidas), `ShakeEffect` con `LifecycleResumeEffect`, vibración háptica + animación de temblor, `rememberPressureHpa()` y `onShake()` en el ViewModel. | Sin el tiempo mínimo, una sacudida de 1 s lanzaba 8 recargas. La vibración con `Vibrator` necesita el permiso `VIBRATE`. Si el listener se registra en `onCreate` y no se quita, sigue leyendo el sensor con la app en segundo plano. | 1 s mínimo (8 → 1 recarga). Háptica de Compose (`LocalHapticFeedback`), que no necesita permiso. Registro en `ON_RESUME` y baja en `ON_PAUSE`. Sin acelerómetro se oculta la pista y queda el botón «Actualizar». (Diapo 13) |
 
 ---
 
@@ -427,3 +428,89 @@ Pulsar «Usar mi ubicación»
   - [ ] En un emulador **sin** app de mapas: aparece el Snackbar y la app sigue abierta.
   - [ ] Denegar el permiso dos veces → aparece «Abrir ajustes de la app» → abre la pantalla de la app en Ajustes → conceder Ubicación → volver: se muestra el tiempo de «Mi ubicación».
   - [ ] Con el móvil en inglés: el texto compartido sale en inglés.
+
+---
+
+## Paso 6 · Agitar para actualizar
+
+### Prompt
+
+> **Contexto:** App del tiempo en Kotlin con Compose y MVVM. `WeatherViewModel.loadForecast()` recarga la previsión y la pantalla pasa por «cargando». La pantalla (`WeatherScreen`) es la única de la app.
+>
+> **Tarea:** Que la app reaccione al movimiento: al agitar el móvil se recarga la previsión.
+> 1. Acelerómetro con `SensorManager`. Detecta una sacudida con un **umbral** de fuerza y un **tiempo mínimo** entre sacudidas. Explícame cómo se calcula la fuerza.
+> 2. El listener se registra cuando la pantalla se muestra y se quita al salir (ciclo de vida).
+> 3. Feedback inmediato al detectarla: vibración o animación.
+> 4. Opcional: si el móvil tiene barómetro, mostrar la presión.
+>
+> **Restricciones:** Sin librerías nuevas. La lógica de detección, separada de Android para poder probarla. Sin permisos nuevos si se pueden evitar. Si el móvil no tiene acelerómetro (o barómetro), la app funciona igual. Textos en `strings.xml` (es/en).
+>
+> **Formato:** Solo los archivos nuevos o cambiados con su ruta, los valores elegidos (umbral, tiempo, frecuencia de muestreo) y por qué.
+
+### Qué generó
+
+- `ui/sensors/ShakeDetector.kt`: la lógica pura, sin Android.
+  - Fuerza = `√(x² + y² + z²) / 9,80665`, en «g»: el móvil quieto marca 1 g, la gravedad, esté como esté orientado.
+  - Es una sacudida si la fuerza llega a **2,5 g** y han pasado al menos **1000 ms** desde la anterior.
+- `ui/sensors/SensorEffects.kt`:
+  - `ShakeEffect(onShake)`: registra el acelerómetro con `SENSOR_DELAY_UI` (~16 lecturas/s) dentro de `LifecycleResumeEffect`, y lo quita en `onPauseOrDispose`. Usa `rememberUpdatedState` para llamar siempre al `onShake` más reciente.
+  - `rememberPressureHpa()`: el barómetro (`TYPE_PRESSURE`) con el mismo ciclo de vida, redondeado a hPa enteros.
+  - `hasAccelerometer()`.
+- `WeatherViewModel.onShake()`: recarga, salvo que ya esté cargando.
+- `WeatherScreen`:
+  - Al detectar la sacudida: `LocalHapticFeedback.performHapticFeedback(LongPress)` (vibración corta) y una animación de «temblor» horizontal de 400 ms (`Animatable` + `keyframes` + `graphicsLayer { translationX }`).
+  - La presión «Presión: 1013 hPa» bajo el estado del cielo.
+  - La pista «Agita el móvil para actualizar», como en el diseño.
+
+**Valores elegidos:**
+
+| Valor | Por qué |
+|---|---|
+| Umbral 2,5 g | En reposo hay 1 g; andar o dejar el móvil en la mesa no pasa de ~1,5 g. Una sacudida voluntaria pasa de 2,5 g, así que no salta sin querer. |
+| 1000 ms entre sacudidas | Una sacudida dura entre 0,5 y 1 s, y todas sus lecturas fuertes cuentan como una sola. |
+| `SENSOR_DELAY_UI` (~60 ms) | Con ~16 lecturas por segundo basta para notar el movimiento, y gasta menos que `SENSOR_DELAY_GAME` o `FASTEST`. |
+
+### Revisa antes de seguir
+
+- **Sin el tiempo mínimo, ¿cuántas recargas lanza una sacudida?** Lo medí con un test temporal que simula el acelerómetro: lecturas cada 60 ms, gravedad en Z y una oscilación de ±30 m/s² a 4 Hz en X durante 1 s.
+
+| Caso simulado | Recargas |
+|---|---|
+| Una sacudida de 1 s **sin** tiempo mínimo | **8** |
+| Una sacudida de 1 s **con** 1 s mínimo | **1** |
+| Dos sacudidas separadas 3 s, con mínimo | 2 |
+| Móvil en reposo 5 s | 0 |
+| Andando (±4 m/s², 2 Hz) 5 s | 0 |
+
+  Sin el tiempo mínimo, cada lectura que pasa del umbral (dos por cada vaivén) lanzaría una recarga: 8 peticiones a la API por una sola sacudida. Además, como `loadForecast()` cancela la anterior, la pantalla parpadearía en «cargando».
+
+### Qué estaba mal o no entendía
+
+- **No entendía** por qué el móvil quieto no marca 0: el acelerómetro mide también la gravedad (9,8 m/s²). Por eso se usa el **módulo** del vector dividido entre g: da 1 en reposo, esté como esté orientado el móvil, y se puede comparar con un umbral fijo.
+- Sin el tiempo mínimo salían 8 recargas por sacudida (ver tabla).
+- Para vibrar con `Vibrator` hace falta declarar el permiso `VIBRATE`. En el paso 8 hay que revisar que el manifiesto solo pida lo necesario.
+- Si el listener se registra una vez (por ejemplo en `onCreate`) y no se quita, sigue leyendo el sensor con la app en segundo plano: gasta batería y podría recargar sin que nadie mire.
+- Al detectar la sacudida, la pantalla cambia a «cargando», así que una animación sobre la previsión no se vería. La animación tiene que ir sobre el contenedor.
+- Si `onShake` cambiara y el listener guardara la versión vieja, llamaría a una función desactualizada. `rememberUpdatedState` lo evita sin volver a registrar el listener.
+
+### Qué cambié y por qué
+
+- Tiempo mínimo de 1 s entre sacudidas: 8 recargas → 1.
+- **Vibración con la háptica de Compose** (`LocalHapticFeedback`), que usa la del sistema y **no necesita permiso**, más la animación de temblor en el `Box` que contiene el estado.
+- `LifecycleResumeEffect`: el sensor solo se lee con la pantalla visible (`ON_RESUME` → registrar, `ON_PAUSE` → quitar). Lo mismo con el barómetro.
+- `ShakeDetector` no depende de Android (copia la constante de la gravedad), así que se puede probar sin móvil.
+- `onShake()` no recarga si ya está cargando.
+- Si no hay acelerómetro, `ShakeEffect` no hace nada y se oculta la pista: queda el botón «Actualizar». Si no hay barómetro, no se muestra la presión.
+- La presión se guarda redondeada: si solo cambian las décimas, no se vuelve a dibujar la pantalla.
+
+### Qué probé
+
+- `./gradlew assembleDebug assembleRelease lintDebug`: compila, con 0 errores y sin avisos de código.
+- La simulación de la tabla anterior, con un test temporal que después borré junto con JUnit.
+- `git diff` del manifiesto: no se ha añadido ningún permiso.
+- **En el emulador (el «Funciona si»):** en *Extended controls → Virtual sensors → Device pose*, mover el teléfono virtual rápido de un lado a otro.
+  - [ ] Recarga **una sola vez** («Cargando…» y la previsión), con vibración (en un móvil real) y el temblor del contenido.
+  - [ ] Agitar otra vez enseguida (menos de 1 s): no recarga. Pasado un segundo, sí.
+  - [ ] Con la app en segundo plano y agitando: no recarga (el listener está quitado).
+  - [ ] En *Virtual sensors → Additional sensors*, cambiar la presión: el valor «Presión: … hPa» se actualiza.
+  - [ ] Si en el emulador no llega a 2,5 g moviendo el teléfono virtual, probar en un móvil real: el umbral está pensado para una sacudida de verdad.

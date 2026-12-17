@@ -72,4 +72,8 @@
     <string name="no_maps_app">There is no maps app installed.</string>
     <string name="no_share_app">There is no app to share with.</string>
     <string name="no_settings_app">The settings could not be opened.</string>
+
+    <!-- Sensors -->
+    <string name="shake_hint">Shake your phone to refresh</string>
+    <string name="pressure_hpa">Pressure: %1$d hPa</string>
 </resources>

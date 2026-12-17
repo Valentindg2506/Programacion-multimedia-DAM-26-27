@@ -74,6 +74,11 @@ class WeatherViewModel(
         }
     }
 
+    /** El usuario ha agitado el móvil: se recarga, salvo que ya se esté cargando. */
+    fun onShake() {
+        if (_uiState.value != WeatherUiState.Loading) loadForecast()
+    }
+
     // ---------- Búsqueda de ciudad ----------
 
     fun onQueryChange(query: String) {

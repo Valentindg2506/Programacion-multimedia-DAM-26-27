@@ -81,4 +81,9 @@
     <string name="no_maps_app">No hay ninguna app de mapas instalada.</string>
     <string name="no_share_app">No hay ninguna app con la que compartir.</string>
     <string name="no_settings_app">No se han podido abrir los ajustes.</string>
+
+    <!-- Sensores -->
+    <string name="shake_hint">Agita el móvil para actualizar</string>
+    <!-- %1$d: presión en hectopascales -->
+    <string name="pressure_hpa">Presión: %1$d hPa</string>
 </resources>

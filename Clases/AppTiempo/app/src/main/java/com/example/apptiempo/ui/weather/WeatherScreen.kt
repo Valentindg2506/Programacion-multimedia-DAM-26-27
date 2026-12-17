@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +41,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
@@ -60,6 +66,9 @@ import com.example.apptiempo.data.fake.FakeData
 import com.example.apptiempo.data.model.DailyForecast
 import com.example.apptiempo.data.model.Forecast
 import com.example.apptiempo.data.model.Place
+import com.example.apptiempo.ui.sensors.ShakeEffect
+import com.example.apptiempo.ui.sensors.hasAccelerometer
+import com.example.apptiempo.ui.sensors.rememberPressureHpa
 import com.example.apptiempo.ui.theme.AppTiempoTheme
 import java.time.format.TextStyle
 import kotlin.math.roundToInt
@@ -131,6 +140,32 @@ fun WeatherScreen(
         scope.launch { snackbarHostState.showSnackbar(message) }
     }
 
+    // ---------- Agitar para actualizar (acelerómetro) ----------
+    val haptics = LocalHapticFeedback.current
+    // Desplazamiento horizontal del contenido para la animación de «temblor».
+    val shakeOffset = remember { Animatable(0f) }
+    ShakeEffect {
+        // Feedback inmediato: una vibración corta (háptica del sistema, no necesita el permiso VIBRATE)…
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        // …y el contenido «tiembla» un momento.
+        scope.launch {
+            shakeOffset.animateTo(
+                targetValue = 0f,
+                animationSpec = keyframes {
+                    durationMillis = SHAKE_ANIMATION_MS
+                    -SHAKE_ANIMATION_PX at 60
+                    SHAKE_ANIMATION_PX at 160
+                    -SHAKE_ANIMATION_PX / 2 at 260
+                    SHAKE_ANIMATION_PX / 2 at 340
+                },
+            )
+        }
+        viewModel.onShake()
+    }
+    // Opcional: presión del barómetro, si el móvil tiene.
+    val pressureHpa = rememberPressureHpa()
+    val canShake = hasAccelerometer()
+
     if (showRationale) {
         LocationRationaleDialog(
             onConfirm = {
@@ -157,8 +192,14 @@ fun WeatherScreen(
         // Si no hay ninguna app de mapas, la app no se cierra: se avisa con un Snackbar.
         onOpenMap = { place -> if (!openInMap(context, place)) showMessage(noMapsMessage) },
         snackbarHostState = snackbarHostState,
+        pressureHpa = pressureHpa,
+        showShakeHint = canShake,
+        contentOffsetX = { shakeOffset.value },
     )
 }
+
+private const val SHAKE_ANIMATION_MS = 400
+private const val SHAKE_ANIMATION_PX = 24f
 
 /** Ubicación aproximada: para el tiempo no hace falta la exacta. */
 private const val LOCATION_PERMISSION = Manifest.permission.ACCESS_COARSE_LOCATION
@@ -181,6 +222,10 @@ fun WeatherContent(
     onShare: (Forecast) -> Unit = {},
     onOpenMap: (Place) -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    pressureHpa: Int? = null,
+    showShakeHint: Boolean = false,
+    /** Se pasa como función para leer la animación solo al dibujar, sin recomponer toda la pantalla. */
+    contentOffsetX: () -> Float = { 0f },
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -202,7 +247,11 @@ fun WeatherContent(
                 onOpenSettings = onOpenSettings,
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp),
             )
-            Box(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer { translationX = contentOffsetX() },
+            ) {
                 when (uiState) {
                     WeatherUiState.Loading -> LoadingState()
                     is WeatherUiState.Success -> ForecastContent(
@@ -210,6 +259,8 @@ fun WeatherContent(
                         onRefresh = onRetry,
                         onShare = { onShare(uiState.forecast) },
                         onOpenMap = { onOpenMap(uiState.forecast.place) },
+                        pressureHpa = pressureHpa,
+                        showShakeHint = showShakeHint,
                     )
                     is WeatherUiState.Error -> MessageState(
                         message = errorMessage(uiState),
@@ -269,6 +320,8 @@ private fun ForecastContent(
     onRefresh: () -> Unit,
     onShare: () -> Unit,
     onOpenMap: () -> Unit,
+    pressureHpa: Int? = null,
+    showShakeHint: Boolean = false,
 ) {
     // LazyColumn: si el móvil está en horizontal y no cabe, se puede desplazar.
     LazyColumn(
@@ -276,7 +329,7 @@ private fun ForecastContent(
         contentPadding = PaddingValues(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { CurrentWeatherHeader(forecast) }
+        item { CurrentWeatherHeader(forecast, pressureHpa) }
         item {
             Text(
                 text = stringResource(R.string.next_days),
@@ -310,6 +363,18 @@ private fun ForecastContent(
                 Text(stringResource(R.string.refresh))
             }
         }
+        if (showShakeHint) {
+            item {
+                Text(
+                    text = stringResource(R.string.shake_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontStyle = FontStyle.Italic,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
         item {
             // Open-Meteo pide citar la fuente (licencia CC BY 4.0).
             Text(
@@ -324,7 +389,7 @@ private fun ForecastContent(
 }
 
 @Composable
-private fun CurrentWeatherHeader(forecast: Forecast) {
+private fun CurrentWeatherHeader(forecast: Forecast, pressureHpa: Int?) {
     Column {
         Text(
             // La ubicación del usuario no tiene nombre (Open-Meteo no hace geocodificación inversa).
@@ -363,6 +428,14 @@ private fun CurrentWeatherHeader(forecast: Forecast) {
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // Presión medida por el barómetro del propio móvil (no viene de la API).
+        if (pressureHpa != null) {
+            Text(
+                text = stringResource(R.string.pressure_hpa, pressureHpa),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -450,7 +523,12 @@ private fun LoadingPreview() {
 @Preview(showBackground = true, name = "Éxito")
 @Composable
 private fun SuccessPreview() {
-    AppTiempoTheme { WeatherContent(WeatherUiState.Success(FakeData.forecast()), onRetry = {}) }
+    AppTiempoTheme { WeatherContent(
+            WeatherUiState.Success(FakeData.forecast()),
+            onRetry = {},
+            pressureHpa = 1013,
+            showShakeHint = true,
+        ) }
 }
 
 @Preview(showBackground = true, name = "Error: sin conexión")

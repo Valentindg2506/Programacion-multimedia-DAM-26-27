@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.apptiempo.WeatherApplication
+import com.example.apptiempo.data.WeatherException
 import com.example.apptiempo.data.WeatherRepository
 import com.example.apptiempo.data.model.Place
 import kotlinx.coroutines.Job
@@ -13,7 +14,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.io.IOException
 
 /**
  * Guarda el estado de la pantalla del tiempo.
@@ -36,7 +36,10 @@ class WeatherViewModel(
         loadForecast()
     }
 
-    /** Pide la previsión. Se usa al arrancar, al pulsar «Reintentar» y al pulsar «Actualizar». */
+    /**
+     * Pide la previsión. Se usa al arrancar, al pulsar «Reintentar» y al pulsar «Actualizar».
+     * Siempre pasa primero por «cargando», también al reintentar tras un error.
+     */
     fun loadForecast() {
         loadJob?.cancel() // si ya había una petición en curso, se descarta
         _uiState.value = WeatherUiState.Loading
@@ -48,10 +51,20 @@ class WeatherViewModel(
                 } else {
                     WeatherUiState.Success(forecast)
                 }
-            } catch (e: IOException) {
-                WeatherUiState.Error(ErrorType.UNKNOWN)
+            } catch (e: WeatherException) {
+                // Solo se capturan los errores que el repositorio sabe explicar, cada uno con su tipo.
+                e.toUiError()
             }
         }
+    }
+
+    /** Traduce el error de datos a un error de pantalla. El `when` es exhaustivo: si se añade un caso, no compila. */
+    private fun WeatherException.toUiError(): WeatherUiState.Error = when (this) {
+        is WeatherException.NoConnection -> WeatherUiState.Error(ErrorType.NO_CONNECTION)
+        is WeatherException.Timeout -> WeatherUiState.Error(ErrorType.TIMEOUT)
+        is WeatherException.Server -> WeatherUiState.Error(ErrorType.SERVER, httpCode = code)
+        is WeatherException.MalformedResponse -> WeatherUiState.Error(ErrorType.MALFORMED_RESPONSE)
+        is WeatherException.Network -> WeatherUiState.Error(ErrorType.NETWORK)
     }
 
     companion object {

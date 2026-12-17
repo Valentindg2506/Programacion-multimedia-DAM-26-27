@@ -5,7 +5,14 @@
     <!-- Estados de la pantalla -->
     <string name="loading_forecast">Cargando la previsión…</string>
     <string name="empty_forecast">No hay previsión para mostrar en este momento.</string>
-    <string name="error_unknown">No se ha podido cargar la previsión.</string>
+    <!-- Errores: uno por cada caso, con qué ha pasado y qué puede hacer el usuario -->
+    <string name="error_no_connection">No hay conexión a internet. Revisa el Wi-Fi o los datos móviles (o quita el modo avión) y vuelve a intentarlo.</string>
+    <string name="error_timeout">El servidor del tiempo está tardando demasiado en responder. Puede que tu conexión sea lenta; inténtalo de nuevo.</string>
+    <string name="error_server">El servicio del tiempo no está disponible ahora mismo. Inténtalo dentro de un rato.</string>
+    <!-- %1$d: código HTTP, por ejemplo 503 -->
+    <string name="error_server_code">El servicio del tiempo no está disponible ahora mismo (error %1$d). Inténtalo dentro de un rato.</string>
+    <string name="error_malformed_response">Hemos recibido datos del tiempo que no entendemos. Inténtalo de nuevo; si sigue pasando, actualiza la app.</string>
+    <string name="error_network">No se ha podido conectar con el servidor del tiempo. Inténtalo de nuevo.</string>
     <string name="retry">Reintentar</string>
     <string name="refresh">Actualizar</string>
 

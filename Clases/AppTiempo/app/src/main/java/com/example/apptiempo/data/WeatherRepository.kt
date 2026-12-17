@@ -10,7 +10,7 @@ import com.example.apptiempo.data.model.Place
 interface WeatherRepository {
     /**
      * Devuelve la previsión del lugar.
-     * @throws java.io.IOException si no se ha podido obtener.
+     * @throws WeatherException con el motivo si no se ha podido obtener.
      */
     suspend fun getForecast(place: Place): Forecast
 }

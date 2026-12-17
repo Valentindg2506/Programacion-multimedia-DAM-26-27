@@ -9,6 +9,7 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
 |---|---|---|---|---|
 | 1 | Esqueleto Compose + MVVM con modelo de previsión, ViewModel con `StateFlow`, 4 estados con datos falsos y textos en `strings.xml` (es/en). | Proyecto copiado de la plantilla de Android Studio: `minSdk 24`, dependencias de test (JUnit, Espresso, ui-test), colores dinámicos y un `Text("Hello Android")` en `MainActivity`. | `LocalDate` (`java.time`) no existe por debajo de la API 26. Las dependencias de test no se usan. Los colores dinámicos cambian el diseño según el fondo de pantalla. Si el modelo guarda textos, no se traducen al cambiar el idioma. | `minSdk 26`; quito las dependencias de test; tema sin color dinámico; el modelo usa el enum `WeatherCondition` y el error guarda un `ErrorType`, y la UI elige el texto con `stringResource`. (Diapos 7-13, 20-21) |
 | 2 | Pedir la previsión a Open-Meteo con Retrofit + OkHttp + conversor JSON desde una corrutina del ViewModel, para coordenadas fijas, y traducir el código del tiempo a texto e icono propios. | `OpenMeteoApi` (Retrofit), DTOs `@Serializable`, mapper, `OpenMeteoWeatherRepository`, permiso INTERNET e icono dibujado con `Canvas`. | El ViewModel solo capturaba `IOException`: un error 500 (`HttpException`) o un JSON raro (`SerializationException`) cerrarían la app. La API puede devolver `null` en la probabilidad de lluvia. El JSON trae campos que no están en los DTO. | El repositorio convierte esas excepciones en `IOException` (así el ViewModel no conoce Retrofit). `List<Int?>` para la lluvia. `ignoreUnknownKeys = true`. `timezone=auto` para que los días sean los locales. (Diapos 6, 9, 11) |
+| 3 | Distinguir sin conexión, tiempo agotado, error del servidor y respuesta mal formada, con un mensaje para cada caso en `strings.xml` y botón Reintentar; tiempos de espera en OkHttp y logs solo en debug. | `WeatherException` (sealed) con un caso por error, el repositorio traduce cada excepción, `ErrorType` en la UI, timeouts y `HttpLoggingInterceptor` con `BuildConfig.DEBUG`. | El paso 2 lo convertía todo en `IOException`: un mensaje para todo. El orden de los `catch` importa (`SocketTimeoutException` es una `IOException`). Si las listas del JSON tenían distinto tamaño, el mapper lanzaba `IndexOutOfBounds` sin capturar. El log `BASIC` escribe la URL con las coordenadas. | Un tipo propio por caso, sin `catch (e: Exception)`. El mapper valida tamaños y fechas. `redactQueryParams` tapa `latitude` y `longitude` (requiere OkHttp 5). `buildConfig = true` (en AGP 8+ viene apagado). (Diapos 10, 12) |
 
 ---
 
@@ -165,3 +166,85 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
 - **En el emulador:**
   - [ ] Al abrir sale «Cargando…» y después la previsión real de Valencia. La temperatura coincide con open-meteo.com.
   - [ ] «Actualizar» vuelve a pedir los datos.
+
+---
+
+## Paso 3 · Cuando la red falla
+
+### Prompt
+
+> **Contexto:** App del tiempo en Kotlin con Compose y MVVM. El repositorio `OpenMeteoWeatherRepository` llama a Open-Meteo con Retrofit y OkHttp. El ViewModel expone `StateFlow<WeatherUiState>` con `Loading`, `Success`, `Error(type)` y `Empty`. El ViewModel no puede conocer Retrofit.
+>
+> **Tarea:** Que la app explique qué ha pasado cuando algo sale mal y deje reintentar:
+> 1. Distingue cuatro casos: **sin conexión**, **tiempo agotado**, **error del servidor** y **respuesta mal formada**. Más uno de reserva para otros fallos de red.
+> 2. Explícame qué excepción o respuesta corresponde a cada caso.
+> 3. Un mensaje útil para cada caso en `strings.xml` (es/en): qué ha pasado y qué puede hacer el usuario. Botón «Reintentar» que vuelva al estado «cargando».
+> 4. Tiempos de espera configurados en OkHttp.
+> 5. Logs de red solo en las compilaciones de depuración.
+>
+> **Restricciones:** Nada de `catch (e: Exception)` que lo trate todo igual. Las excepciones de Retrofit y OkHttp no pueden salir del repositorio. Solo OkHttp `logging-interceptor` como librería nueva. Las coordenadas del usuario no pueden aparecer en Logcat.
+>
+> **Formato:** Solo los archivos nuevos o cambiados con su ruta, y una tabla: caso → excepción → mensaje.
+
+### Qué generó
+
+- `data/WeatherException.kt`: `sealed class` con `NoConnection`, `Timeout`, `Server(code)`, `MalformedResponse` y `Network`.
+- `OpenMeteoWeatherRepository`: un `catch` por cada excepción, que la convierte en su `WeatherException`.
+- `ForecastMapper`: valida que todas las listas diarias tengan el mismo tamaño y que las fechas sean válidas. Si no, lanza `SerializationException`.
+- `WeatherUiState.Error(type, httpCode)` y el enum `ErrorType` con 5 valores. El ViewModel los traduce con un `when` **exhaustivo**: si mañana se añade un tipo de error, no compila hasta tratarlo.
+- `WeatherScreen`: un mensaje por tipo; el de servidor incluye el código HTTP. `@Preview` de «sin conexión» y de «servidor 503».
+- `AppContainer`: `connectTimeout` 10 s, `readTimeout` 15 s y `writeTimeout` 10 s. `HttpLoggingInterceptor` solo `if (BuildConfig.DEBUG)`, en nivel `BASIC` y con `redactQueryParams("latitude", "longitude")`.
+- **Dependencias:** `logging-interceptor`. OkHttp sube de 4.12 a **5.5.1**. En `build.gradle.kts` se activa `buildConfig = true`.
+
+**Qué excepción corresponde a cada caso:**
+
+| Caso | Excepción | Cuándo pasa | Mensaje |
+|---|---|---|---|
+| Sin conexión | `UnknownHostException`, `ConnectException` | Modo avión o sin red: no se puede resolver `api.open-meteo.com` ni abrir la conexión | «No hay conexión a internet. Revisa el Wi-Fi…» |
+| Tiempo agotado | `SocketTimeoutException` | Se supera un timeout de OkHttp (red muy lenta) | «El servidor del tiempo está tardando demasiado…» |
+| Error del servidor | `retrofit2.HttpException` | El servidor responde con un código que no es 2xx (400, 500, 503…) | «El servicio del tiempo no está disponible (error 503)…» |
+| Respuesta mal formada | `SerializationException` | El JSON no encaja con los DTO, faltan campos, las listas no cuadran o una fecha no es válida | «Hemos recibido datos del tiempo que no entendemos…» |
+| Otro fallo de red | cualquier otra `IOException` | Conexión cortada, certificado SSL, tráfico `http` bloqueado | «No se ha podido conectar con el servidor del tiempo…» |
+
+### Revisa antes de seguir
+
+- **¿Hay un `catch (e: Exception)` que lo trate todo con el mismo mensaje?** No. Busqué `catch (e: Exception)` y `catch (e: Throwable)` en el código: no hay ninguno. El ViewModel solo captura `WeatherException`.
+- **¿Al reintentar se vuelve a «cargando»?** Sí. `loadForecast()` pone `WeatherUiState.Loading` antes de lanzar la corrutina, y «Reintentar» llama a esa misma función.
+- **¿El interceptor de logs está activo en release?** No. Solo se añade dentro de `if (BuildConfig.DEBUG)`. Revisé el `BuildConfig.java` generado: en debug `DEBUG = true` y en release `DEBUG = false`. Al ser una constante, en release ese bloque no se ejecuta nunca.
+- **¿Qué pasa si cambio la URL a `http`?** Desde Android 9 (API 28) el tráfico en claro está **bloqueado por defecto** (*network security policy*): sin cifrar, cualquiera en la misma Wi-Fi podría leer o cambiar los datos. OkHttp lanza `UnknownServiceException: CLEARTEXT communication to api.open-meteo.com not permitted by network security policy`. Es una `IOException`, así que la app no se cierra: muestra el error «No se ha podido conectar con el servidor del tiempo». Para permitirlo habría que añadir `android:usesCleartextTraffic="true"` o un `network_security_config`, y **no lo hago**: la API tiene `https`.
+
+### Qué estaba mal o no entendía
+
+- En el paso 2 el repositorio convertía todo en `IOException`, así que el usuario veía el mismo mensaje fuera cual fuera el error. Es justo lo que la diapositiva pide revisar.
+- **El orden de los `catch` importa.** `SocketTimeoutException`, `UnknownHostException` y `ConnectException` son subclases de `IOException`. Si `catch (e: IOException)` va primero, se las queda todas y nunca se distinguen. Por eso `IOException` va el último.
+- Si Open-Meteo devolviera listas diarias de distinto tamaño, `daily.temperatureMax[i]` lanzaría `IndexOutOfBoundsException`. No es ninguna de las excepciones capturadas, así que la app se cerraría.
+- Con el nivel `BASIC`, el interceptor escribe la URL completa, **con la latitud y la longitud**. En el paso 4 serán las del usuario, y la ubicación no debe aparecer en Logcat.
+- `redactQueryParams` solo existe desde OkHttp 5; con la 4.12 no compilaba.
+- `BuildConfig` no existía: desde AGP 8 no se genera salvo que se active con `buildConfig = true`.
+
+### Qué cambié y por qué
+
+- Un tipo de error propio por caso, y los `catch` de lo más concreto a lo más general.
+- El mapper valida los tamaños y las fechas y lo convierte en `SerializationException`, que el repositorio trata como «respuesta mal formada».
+- OkHttp 5.5.1 + `redactQueryParams("latitude", "longitude")`: en el log las coordenadas salen como `██`. Retrofit 3 funciona con OkHttp 5.
+- Mensajes que dicen **qué ha pasado y qué hacer** (revisar el Wi-Fi, esperar un rato…), en vez de un genérico «error».
+- Quité el antiguo `error_unknown`, que ya no se usa.
+
+### Qué probé
+
+- `./gradlew assembleDebug assembleRelease` compila las dos variantes sin avisos.
+- **Cada caso**, con un test temporal (que después borré junto con JUnit) contra el repositorio real:
+
+| Prueba | Resultado |
+|---|---|
+| Petición normal | OK |
+| Dominio que no existe (`api.open-meteo.invalid`) | `NoConnection` (causa `UnknownHostException`) |
+| `readTimeout` de 1 ms | `Timeout` (causa `SocketTimeoutException`) |
+| Latitud 999 (Open-Meteo responde 400) | `Server` con código 400 (causa `HttpException`) |
+| JSON con `"temperature_2m": "calor"` | `MalformedResponse` (causa `JsonDecodingException`) |
+| Log de la petición | `latitude=██&longitude=██`: no se ven las coordenadas |
+
+- **En el emulador (el «Funciona si»):**
+  - [ ] Abrir la app en **modo avión**: aparece «No hay conexión a internet…».
+  - [ ] Quitar el modo avión y pulsar **Reintentar**: sale «Cargando…» y después la previsión.
+  - [ ] Girar la pantalla con el error visible: el error se mantiene.

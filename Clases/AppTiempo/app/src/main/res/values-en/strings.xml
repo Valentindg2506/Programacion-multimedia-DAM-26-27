@@ -5,7 +5,13 @@
     <!-- Screen states -->
     <string name="loading_forecast">Loading the forecast…</string>
     <string name="empty_forecast">There is no forecast to show right now.</string>
-    <string name="error_unknown">The forecast could not be loaded.</string>
+    <!-- Errors -->
+    <string name="error_no_connection">No internet connection. Check your Wi-Fi or mobile data (or turn off airplane mode) and try again.</string>
+    <string name="error_timeout">The weather server is taking too long to respond. Your connection may be slow; please try again.</string>
+    <string name="error_server">The weather service is not available right now. Please try again later.</string>
+    <string name="error_server_code">The weather service is not available right now (error %1$d). Please try again later.</string>
+    <string name="error_malformed_response">We received weather data we could not understand. Try again; if it keeps happening, update the app.</string>
+    <string name="error_network">Could not connect to the weather server. Please try again.</string>
     <string name="retry">Retry</string>
     <string name="refresh">Refresh</string>
 

@@ -1,6 +1,5 @@
 package com.example.apptiempo.ui.weather
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,7 +81,7 @@ fun WeatherContent(
                 WeatherUiState.Loading -> LoadingState()
                 is WeatherUiState.Success -> ForecastContent(uiState.forecast, onRefresh = onRetry)
                 is WeatherUiState.Error -> MessageState(
-                    message = stringResource(uiState.type.messageRes()),
+                    message = errorMessage(uiState),
                     onRetry = onRetry,
                 )
                 WeatherUiState.Empty -> MessageState(
@@ -262,9 +261,18 @@ private fun DayRow(day: DailyForecast, isToday: Boolean) {
 /** A partir de este porcentaje la probabilidad de lluvia se resalta. */
 private const val RAIN_HIGHLIGHT_THRESHOLD = 50
 
-@StringRes
-private fun ErrorType.messageRes(): Int = when (this) {
-    ErrorType.UNKNOWN -> R.string.error_unknown
+/** Mensaje de cada tipo de error, sacado de strings.xml. */
+@Composable
+private fun errorMessage(error: WeatherUiState.Error): String = when (error.type) {
+    ErrorType.NO_CONNECTION -> stringResource(R.string.error_no_connection)
+    ErrorType.TIMEOUT -> stringResource(R.string.error_timeout)
+    ErrorType.SERVER -> if (error.httpCode != null) {
+        stringResource(R.string.error_server_code, error.httpCode)
+    } else {
+        stringResource(R.string.error_server)
+    }
+    ErrorType.MALFORMED_RESPONSE -> stringResource(R.string.error_malformed_response)
+    ErrorType.NETWORK -> stringResource(R.string.error_network)
 }
 
 // ---------- Previews: los cuatro estados en Android Studio, sin ejecutar la app ----------
@@ -281,10 +289,16 @@ private fun SuccessPreview() {
     AppTiempoTheme { WeatherContent(WeatherUiState.Success(FakeData.forecast()), onRetry = {}) }
 }
 
-@Preview(showBackground = true, name = "Error")
+@Preview(showBackground = true, name = "Error: sin conexión")
 @Composable
 private fun ErrorPreview() {
-    AppTiempoTheme { WeatherContent(WeatherUiState.Error(ErrorType.UNKNOWN), onRetry = {}) }
+    AppTiempoTheme { WeatherContent(WeatherUiState.Error(ErrorType.NO_CONNECTION), onRetry = {}) }
+}
+
+@Preview(showBackground = true, name = "Error: servidor")
+@Composable
+private fun ServerErrorPreview() {
+    AppTiempoTheme { WeatherContent(WeatherUiState.Error(ErrorType.SERVER, httpCode = 503), onRetry = {}) }
 }
 
 @Preview(showBackground = true, name = "Vacío", locale = "en")

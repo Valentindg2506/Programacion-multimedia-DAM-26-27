@@ -32,6 +32,8 @@ android {
     }
     buildFeatures {
         compose = true
+        // Genera BuildConfig.DEBUG, que usamos para activar los logs de red solo en debug.
+        buildConfig = true
     }
 }
 
@@ -44,6 +46,7 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.kotlinx.serialization)
     implementation(libs.okhttp)
+    implementation(libs.okhttp.logging.interceptor)
     implementation(libs.kotlinx.serialization.json)
 
     implementation(platform(libs.androidx.compose.bom))

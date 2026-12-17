@@ -10,14 +10,21 @@ sealed interface WeatherUiState {
     /** Hay previsión que mostrar. */
     data class Success(val forecast: Forecast) : WeatherUiState
 
-    /** Algo ha fallado. Se guarda el tipo de error, no el texto: el texto lo elige la UI desde strings.xml. */
-    data class Error(val type: ErrorType) : WeatherUiState
+    /**
+     * Algo ha fallado. Se guarda el tipo de error, no el texto: el texto lo elige la UI desde strings.xml.
+     * @param httpCode solo para [ErrorType.SERVER]: el código HTTP que devolvió el servidor.
+     */
+    data class Error(val type: ErrorType, val httpCode: Int? = null) : WeatherUiState
 
     /** La respuesta ha llegado bien pero no trae días de previsión. */
     data object Empty : WeatherUiState
 }
 
-/** Tipos de error. En el paso 3 se separan sin conexión, tiempo agotado, servidor y respuesta mal formada. */
+/** Tipos de error que ve el usuario, cada uno con su mensaje en strings.xml. */
 enum class ErrorType {
-    UNKNOWN,
+    NO_CONNECTION,
+    TIMEOUT,
+    SERVER,
+    MALFORMED_RESPONSE,
+    NETWORK,
 }

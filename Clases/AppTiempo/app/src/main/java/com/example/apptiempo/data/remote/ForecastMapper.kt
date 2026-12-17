@@ -5,13 +5,24 @@ import com.example.apptiempo.data.model.DailyForecast
 import com.example.apptiempo.data.model.Forecast
 import com.example.apptiempo.data.model.WeatherCondition
 import com.example.apptiempo.data.remote.dto.ForecastResponse
+import kotlinx.serialization.SerializationException
 import java.time.LocalDate
+import java.time.format.DateTimeParseException
 
-/** Convierte la respuesta de Open-Meteo al modelo de la app. */
+/**
+ * Convierte la respuesta de Open-Meteo al modelo de la app.
+ * @throws SerializationException si los datos no son coherentes.
+ */
 fun ForecastResponse.toForecast(locationName: String): Forecast {
+    // Todas las listas diarias deben tener un elemento por día; si no, la respuesta está mal formada.
+    val sizes = with(daily) {
+        setOf(time.size, weatherCode.size, temperatureMax.size, temperatureMin.size, precipitationProbabilityMax.size)
+    }
+    if (sizes.size != 1) throw SerializationException("Las listas diarias tienen tamaños distintos: $sizes")
+
     val days = daily.time.indices.map { i ->
         DailyForecast(
-            date = LocalDate.parse(daily.time[i]), // formato ISO "2026-12-17"
+            date = parseDate(daily.time[i]),
             maxTemperature = daily.temperatureMax[i],
             minTemperature = daily.temperatureMin[i],
             rainProbability = daily.precipitationProbabilityMax[i],
@@ -26,6 +37,13 @@ fun ForecastResponse.toForecast(locationName: String): Forecast {
         ),
         days = days,
     )
+}
+
+/** Fecha en formato ISO ("2026-12-17"). Si no lo es, la respuesta está mal formada. */
+private fun parseDate(text: String): LocalDate = try {
+    LocalDate.parse(text)
+} catch (e: DateTimeParseException) {
+    throw SerializationException("Fecha no válida: $text", e)
 }
 
 /**

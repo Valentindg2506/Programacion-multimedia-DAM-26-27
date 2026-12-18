@@ -15,6 +15,7 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
 | 6 | Detectar una sacudida con el acelerómetro (`SensorManager`), con umbral y tiempo mínimo entre sacudidas; listener registrado al mostrarse la pantalla y quitado al salir; feedback inmediato; opcional barómetro. | `ShakeDetector` (fuerza en g ≥ 2,5 y ≥ 1 s entre sacudidas), `ShakeEffect` con `LifecycleResumeEffect`, vibración háptica + animación de temblor, `rememberPressureHpa()` y `onShake()` en el ViewModel. | Sin el tiempo mínimo, una sacudida de 1 s lanzaba 8 recargas. La vibración con `Vibrator` necesita el permiso `VIBRATE`. Si el listener se registra en `onCreate` y no se quita, sigue leyendo el sensor con la app en segundo plano. | 1 s mínimo (8 → 1 recarga). Háptica de Compose (`LocalHapticFeedback`), que no necesita permiso. Registro en `ON_RESUME` y baja en `ON_PAUSE`. Sin acelerómetro se oculta la pista y queda el botón «Actualizar». (Diapo 13) |
 | 7 | Guardar la última previsión en Room y mostrarla al abrir sin esperar a la red; tarea periódica con WorkManager solo con conexión; notificación si mañana la lluvia supera un umbral, que abra la app; permiso de notificaciones en Android 13+. | Tablas `cached_forecast` y `rain_alert` con DAO `@Upsert`; el ViewModel muestra la caché y después actualiza; `RainCheckWorker` con `enqueueUniquePeriodicWork(KEEP)` y `NetworkType.CONNECTED`; `RainNotifier` con canal y `PendingIntent` explícito; botón «Avisarme si mañana va a llover». | KSP 2.2.x falla con el Kotlin integrado de AGP 9. Sin una marca de «ya avisado», el worker repetiría la notificación en cada ejecución. Al actualizar se pasaba a «cargando» y se perdía la previsión guardada. WorkManager añade permisos al manifiesto final. | KSP 2.3.16. Tabla `rain_alert` con la fecha avisada. Si falla la red y hay previsión guardada, se mantiene con un aviso «estás viendo la previsión guardada». Intervalo de 15 min en debug y 3 h en release. Los permisos añadidos se revisan en el paso 8. (Diapos 3-8) |
 | 8 | Guardar en DataStore las unidades (°C/°F) y la última ciudad; revisar que el manifiesto solo pida los permisos usados, que no haya secretos y que Logcat no muestre coordenadas ni datos personales. | `UserPreferencesRepository` (DataStore Preferences) con `Flow`, selector °C/°F, el ViewModel arranca en la última ciudad, el worker usa ese lugar; revisión del manifiesto final, de secretos y de logs. | WorkManager añadía `FOREGROUND_SERVICE` sin usarse. Las reglas de copia de seguridad de la plantilla subían a la nube la base de datos y las preferencias, con las coordenadas de «Mi ubicación». El texto compartido decía «18°» sin unidad. | Quito `FOREGROUND_SERVICE` con `tools:node="remove"`. Excluyo `weather.db` y `user_prefs` de la copia en la nube. Los datos se guardan siempre en °C y se convierten al mostrarlos. El texto compartido lleva «18 °C». (Diapos 9-10) |
+| Pruebas | Probar la app terminada en el emulador (Android 17/API 37 con Google Play) y corregir lo que falle. | — | En el emulador «Usar mi ubicación» no obtenía posición: `BALANCED_POWER_ACCURACY` solo usa Wi-Fi/antenas y ese proveedor estaba apagado. La explicación del permiso decía «No la guardamos ni la compartimos», y desde los pasos 7-8 sí se guarda en el móvil y se envía a Open-Meteo. | Plan B en `FusedLocationProvider`: si BALANCED no da posición, última posición conocida y después `HIGH_ACCURACY`. Texto de la explicación corregido para que sea verdad. |
 
 ---
 
@@ -83,10 +84,10 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
 - Busqué `Text("` y `text = "` en el código: **ningún texto** escrito dentro de los composables.
 - En Android Studio, las 4 `@Preview` (Cargando, Éxito, Error, Vacío) muestran cada estado. La de Vacío está en inglés.
 - **En el emulador:**
-  - [ ] Al abrir sale «Cargando…» y después la previsión.
-  - [ ] «Actualizar» lleva al estado vacío, «Reintentar» al de error y otro «Reintentar» vuelve al de éxito.
-  - [ ] Girar el dispositivo en cada estado: el estado no cambia ni se vuelve a cargar.
-  - [ ] Cambiar el idioma del sistema a inglés con la app abierta: todos los textos y los días salen en inglés, sin perder el estado.
+  - [x] Al abrir sale la previsión (la carga es tan rápida que «Cargando…» apenas se ve; con la red ralentizada sí se ve, ver paso 3).
+  - [x] *No aplicable tras el paso 2*: el repositorio falso que alternaba éxito/vacío/error se quitó. Los 4 estados se ven en las `@Preview`, y en el emulador se vieron éxito, error y cargando con datos reales.
+  - [x] Girar el dispositivo: el estado no cambia y **no se hace ninguna petición nueva** (0 líneas `OkHttp -->` en Logcat).
+  - [x] Cambiar el idioma de la app (es ↔ en) con la app abierta: textos, días («Sat» → «Sáb») y hora («3:00 PM» → «15:00») se traducen, sin perder el estado y sin pedir datos otra vez.
 
 ---
 
@@ -169,8 +170,8 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
   Después borré el test y la dependencia de JUnit, porque no forman parte de la tarea.
 - En Android Studio, la `@Preview` «Iconos» muestra los 8 iconos.
 - **En el emulador:**
-  - [ ] Al abrir sale «Cargando…» y después la previsión real de Valencia. La temperatura coincide con open-meteo.com.
-  - [ ] «Actualizar» vuelve a pedir los datos.
+  - [x] Se ve la previsión real de Valencia y coincide con la API directa: 16,4° → 16°, máximas 16,5 / 22,0 / 18,0 → 17° / 22° / 18°, lluvia 8 / 20 / 0 %.
+  - [x] «Actualizar» vuelve a pedir los datos (una petición en Logcat).
 
 ---
 
@@ -250,9 +251,9 @@ Una entrada por paso: qué pedí, qué generó, qué estaba mal o no entendía y
 | Log de la petición | `latitude=██&longitude=██`: no se ven las coordenadas |
 
 - **En el emulador (el «Funciona si»):**
-  - [ ] Abrir la app en **modo avión**: aparece «No hay conexión a internet…».
-  - [ ] Quitar el modo avión y pulsar **Reintentar**: sale «Cargando…» y después la previsión.
-  - [ ] Girar la pantalla con el error visible: el error se mantiene.
+  - [x] Abrir la app en **modo avión** (sin datos guardados): aparece «No hay conexión a internet…». En el log, `UnknownHostException` y las coordenadas como `██`.
+  - [x] Quitar el modo avión y pulsar **Reintentar**: sale «Cargando la previsión…» (visto con `adb emu network delay 3000`) y después la previsión.
+  - [x] Girar la pantalla con el error visible: el error se mantiene.
 
 ---
 
@@ -350,12 +351,12 @@ Pulsar «Usar mi ubicación»
 
 - **Búsqueda real:** «Valencia» devuelve 5 resultados con región y país (España, Venezuela, Estados Unidos, Filipinas, Ecuador). «xqzwv» devuelve una lista vacía, y la app muestra «No hemos encontrado ninguna ciudad».
 - **En el emulador:** usa una imagen con **Google Play** y fija la posición en *Extended controls → Location*.
-  - [ ] Al abrir la app **no** se pide ningún permiso.
-  - [ ] «Usar mi ubicación» → sale la explicación → «Ahora no» → no pasa nada.
-  - [ ] «Usar mi ubicación» → «Continuar» → **Denegar** → aviso «puedes buscar una ciudad». Buscar «Madrid», elegirla y ver su previsión (el «Funciona si»).
-  - [ ] Repetir y **Denegar** otra vez → aviso de que Android ya no preguntará. Pulsar de nuevo: no sale el diálogo del sistema.
-  - [ ] En Ajustes → Apps → El Tiempo → Permisos, conceder Ubicación y volver: «Usar mi ubicación» muestra el tiempo de tu zona («Mi ubicación»).
-  - [ ] Girar el móvil con la explicación abierta: sigue abierta. Girarlo con texto en el buscador: el texto no se pierde.
+  - [x] Al abrir la app **no** se pide ningún permiso (`ACCESS_COARSE_LOCATION` y `POST_NOTIFICATIONS` siguen en `granted=false`).
+  - [x] «Usar mi ubicación» → sale la explicación → «Ahora no» → no pasa nada.
+  - [x] «Usar mi ubicación» → «Continuar» → el diálogo del sistema solo ofrece **«Approximate»** (COARSE) → **Denegar** → aviso «puedes buscar una ciudad». Validación: vacío, «V» y «Valencia123» muestran su error **sin hacer ninguna petición**; «xqzwv» → «No hemos encontrado ninguna ciudad». Buscar «Madrid» → 5 resultados → elegir España → previsión de Madrid.
+  - [x] **Denegar** otra vez → «Android ya no volverá a preguntar» + botón «Abrir ajustes de la app». Pulsar de nuevo: no sale ningún diálogo.
+  - [ ] Conceder el permiso en Ajustes y volver: la app **empieza sola** a buscar la ubicación («Buscando tu ubicación…») ✔. Pero en el emulador **no llega ninguna posición**: ver «Pruebas finales» (requiere activar *Location Accuracy*).
+  - [x] Girar el móvil con la explicación abierta: sigue abierta. Girarlo con «Sevilla» escrito en el buscador: el texto no se pierde.
 
 ---
 
@@ -425,11 +426,11 @@ Pulsar «Usar mi ubicación»
 - `./gradlew assembleDebug assembleRelease lintDebug`: compila, lint da 0 errores y ningún aviso aparte de los de versiones nuevas.
 - Formato de decimales: la comprobación de `es-ES` frente a `Locale.ROOT` de la sección anterior.
 - **En el emulador (el «Funciona si»):**
-  - [ ] **Compartir** → sale el selector → elegir una app de mensajería (o Gmail/Mensajes en el emulador) → el texto llega con el resumen y sin coordenadas.
-  - [ ] **Ver en el mapa** → se abre Google Maps con la chincheta en la ciudad o en «Mi ubicación».
-  - [ ] En un emulador **sin** app de mapas: aparece el Snackbar y la app sigue abierta.
-  - [ ] Denegar el permiso dos veces → aparece «Abrir ajustes de la app» → abre la pantalla de la app en Ajustes → conceder Ubicación → volver: se muestra el tiempo de «Mi ubicación».
-  - [ ] Con el móvil en inglés: el texto compartido sale en inglés.
+  - [x] **Compartir** → selector del sistema con el texto «El tiempo hoy en Madrid: Nublado, 10 °C ahora (máx. 11 °C / mín. 6 °C), 95 % de probabilidad de lluvia. Datos: Open-Meteo.com» (sin coordenadas) → Mensajes lo recibe y pide destinatario.
+  - [x] **Ver en el mapa** → Google Maps abre la chincheta «Madrid» en **40.4165, -3.7026** (con punto aunque la app esté en español).
+  - [x] Con Google Maps desactivado: aparece «No hay ninguna app de mapas instalada.» y la app sigue abierta (mismo proceso).
+  - [x] Denegar dos veces → «Abrir ajustes de la app» → abre «App info» de la app → conceder Ubicación → volver: empieza a buscar la ubicación sola (la posición no llega en el emulador, ver paso 4).
+  - [x] Con la app en inglés: «Weather today in Valencia: Cloudy, 17°C now (high 17°C / low 10°C), 8% chance of rain…».
 
 ---
 
@@ -511,11 +512,11 @@ Pulsar «Usar mi ubicación»
 - La simulación de la tabla anterior, con un test temporal que después borré junto con JUnit.
 - `git diff` del manifiesto: no se ha añadido ningún permiso.
 - **En el emulador (el «Funciona si»):** en *Extended controls → Virtual sensors → Device pose*, mover el teléfono virtual rápido de un lado a otro.
-  - [ ] Recarga **una sola vez** («Cargando…» y la previsión), con vibración (en un móvil real) y el temblor del contenido.
-  - [ ] Agitar otra vez enseguida (menos de 1 s): no recarga. Pasado un segundo, sí.
-  - [ ] Con la app en segundo plano y agitando: no recarga (el listener está quitado).
-  - [ ] En *Virtual sensors → Additional sensors*, cambiar la presión: el valor «Presión: … hPa» se actualiza.
-  - [ ] Si en el emulador no llega a 2,5 g moviendo el teléfono virtual, probar en un móvil real: el umbral está pensado para una sacudida de verdad.
+  - [x] Simulando el acelerómetro (`adb emu sensor set acceleration`, 6 picos de ±30 m/s² en < 1 s): **1 sola recarga**. La vibración no se puede comprobar en el emulador.
+  - [x] Otra sacudida 1,5 s después: recarga otra vez (1). Movimiento suave de ~1,3 g: 0 recargas.
+  - [x] Con la app en segundo plano y agitando: **0** recargas (el listener está quitado).
+  - [x] Cambiar la presión del sensor virtual a 987,6 hPa: «Presión: 1013 hPa» pasa a «Presión: 988 hPa» en directo.
+  - [x] No hizo falta: con el sensor virtual por comandos se llega al umbral.
 
 ---
 
@@ -610,11 +611,11 @@ Pulsar «Usar mi ubicación»
 | Solo hay un día | no avisa |
 
 - **En el emulador:**
-  - [ ] Abrir la app con red (se guarda la previsión). Cerrarla, activar **modo avión** y abrirla: se ve **la última previsión** al instante, con el aviso «Estás viendo la previsión guardada (hora)» (el «Funciona si»).
-  - [ ] Con modo avión, agitar o pulsar «Actualizar»: no desaparece la previsión, sigue el aviso. Quitar el modo avión y pulsar «Reintentar»: se actualiza y desaparece el aviso.
-  - [ ] En Android 13+, pulsar «☂ Avisarme si mañana va a llover» → sale el diálogo del sistema → Permitir → el botón desaparece.
-  - [ ] *App Inspection → Background Task Inspector*: aparece **un solo** `RainCheckWorker` periódico (aunque se abra la app varias veces), con la restricción «Network: CONNECTED».
-  - [ ] Buscar una ciudad donde mañana llueva ≥ 70 % y cerrar la app. En ≤ 15 min (debug) llega la notificación. Al tocarla se abre la app. No se repite en las siguientes ejecuciones.
+  - [x] Abrir con red (Madrid), cerrar la app (`force-stop`), **modo avión** y abrir: se ve **la previsión de Madrid** al instante con «No se ha podido actualizar. Estás viendo la previsión guardada (15:10)».
+  - [x] Con modo avión, agitar: la previsión no desaparece y sigue el aviso. Quitar el modo avión y «Reintentar»: se actualiza y el aviso desaparece.
+  - [x] Pulsar «☂ Avisarme si mañana va a llover» → diálogo del sistema → Permitir → el botón desaparece.
+  - [x] Tras abrir la app 3 veces, `adb shell dumpsys jobscheduler` muestra **1 solo** trabajo `RainCheckWorker`, con la restricción **CONNECTIVITY**.
+  - [x] Madrid (mañana 78 %): a los 15 min el worker se ejecutó solo y llegó «Mañana lloverá (78 %) · Coge el paraguas ☂ · Madrid». Al tocarla se abrió `MainActivity` y la notificación desapareció. En la tabla `rain_alert` quedó `2026-12-19`, así que no se repite para ese día. (Forzarlo antes de hora no funciona: WorkManager responde «being executed before schedule».)
 
 ---
 
@@ -720,8 +721,26 @@ Además: `usesCleartextTraffic` no está activado, así que todo va por https (p
 
 - Búsquedas de secretos, de `Log`/`println` y de `"http://"` en el código: ninguna coincidencia.
 - **En el emulador:**
-  - [ ] Cambiar a **°F**: todas las temperaturas cambian al momento, sin «Cargando».
-  - [ ] Buscar «Madrid», cerrar la app del todo (quitarla de recientes) y volver a abrirla: sale **Madrid** y en **°F**.
-  - [ ] Compartir en °F: el texto dice «… 64 °F ahora …».
-  - [ ] *Logcat* filtrado por `com.example.apptiempo` mientras se usa «Usar mi ubicación» y se busca una ciudad: no aparecen coordenadas ni el texto buscado (solo `latitude=██`).
-  - [ ] Android Studio → `AndroidManifest.xml` → pestaña *Merged Manifest*: los permisos de la tabla y sin `FOREGROUND_SERVICE`.
+  - [x] Cambiar a **°F**: todo cambia al momento (10 °C → 51 °F, máx. 11 → 52) y **0 peticiones** de red.
+  - [x] Con Madrid elegida, cerrar la app del todo y abrirla: sale **Madrid** y en **°F**.
+  - [x] Compartir en °F: «El tiempo hoy en Madrid: Nublado, 51 °F ahora (máx. 52 °F / mín. 43 °F…».
+  - [x] Logcat durante «Usar mi ubicación» y búsquedas: la app no escribe coordenadas (0 líneas con su PID); el log de red muestra `latitude=██`, `longitude=██` y `name=██`.
+  - [x] Manifiesto final revisado (con un script sobre el manifiesto combinado de release): los permisos de la tabla, sin `FOREGROUND_SERVICE`.
+
+---
+
+## Pruebas finales en el emulador
+
+Probé la app completa en un emulador Pixel con Android API 37 y Google Play, controlándolo con `adb`: capturas, toques, `adb emu geo fix` para la posición, `adb emu sensor set` para el acelerómetro y el barómetro, modo avión con `cmd connectivity` y `dumpsys` para permisos, trabajos y notificaciones. Los resultados están marcados en la lista «En el emulador» de cada paso.
+
+### Qué falló y qué cambié
+
+| Problema | Causa | Cambio |
+|---|---|---|
+| «Usar mi ubicación» se quedaba ~15 s en «Buscando tu ubicación…» y acababa en «No hemos podido obtener tu ubicación». | `PRIORITY_BALANCED_POWER_ACCURACY` solo usa Wi-Fi y antenas (proveedor de red). En el emulador está apagado (`location_providers_allowed=gps`), y lo mismo pasa en un móvil con la «Precisión de la ubicación de Google» desactivada. | `FusedLocationProvider` prueba primero BALANCED; si no da posición, la última conocida (`lastLocation`); y si tampoco, `PRIORITY_HIGH_ACCURACY`. |
+| La explicación del permiso decía «No la guardamos ni la compartimos». | Desde el paso 7 la previsión de «Mi ubicación» se guarda en Room, desde el paso 8 el lugar en DataStore, y las coordenadas se envían a Open-Meteo para pedir el tiempo. El texto prometía algo falso. | Ahora dice: «Usamos tu ubicación aproximada solo para pedir a Open-Meteo el tiempo de tu zona. Se guarda únicamente en este móvil, para recordar el último lugar…». |
+
+### Lo que no se pudo probar en el emulador
+
+- **Recibir la posición real con «Usar mi ubicación».** Aunque se añadió `HIGH_ACCURACY`, Google Play Services **no enciende el GPS para una app que solo tiene el permiso COARSE**: `dumpsys location` muestra el GPS en `ProviderRequest[OFF]`. En el emulador solo funciona si se activa *Ajustes → Ubicación → Servicios de ubicación → Location Accuracy*, que pide aceptar el consentimiento de Google. En un móvil real esa opción suele venir activada. Comprobado hasta ahí: la petición del permiso, la explicación, la denegación una y dos veces, el botón a Ajustes y la vuelta automática a buscar la ubicación.
+- **La vibración de la sacudida**: el emulador no vibra. La recarga sí se comprobó.

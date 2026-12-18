@@ -62,7 +62,7 @@
 
     <!-- Permiso de ubicación -->
     <string name="location_rationale_title">¿Usar tu ubicación?</string>
-    <string name="location_rationale_text">Usamos tu ubicación aproximada solo para mostrarte el tiempo de la zona donde estás. No la guardamos ni la compartimos. Si prefieres no darla, puedes buscar una ciudad.</string>
+    <string name="location_rationale_text">Usamos tu ubicación aproximada solo para pedir a Open-Meteo el tiempo de tu zona. Se guarda únicamente en este móvil, para recordar el último lugar. Si prefieres no darla, puedes buscar una ciudad.</string>
     <string name="location_rationale_confirm">Continuar</string>
     <string name="location_rationale_dismiss">Ahora no</string>
     <string name="location_denied">Sin permiso de ubicación. Puedes buscar una ciudad arriba.</string>

@@ -54,7 +54,7 @@
 
     <!-- Location permission -->
     <string name="location_rationale_title">Use your location?</string>
-    <string name="location_rationale_text">We use your approximate location only to show you the weather where you are. We don\'t store or share it. If you prefer not to, you can search for a city.</string>
+    <string name="location_rationale_text">We use your approximate location only to ask Open-Meteo for the weather in your area. It is stored only on this phone, to remember the last place. If you prefer not to share it, you can search for a city.</string>
     <string name="location_rationale_confirm">Continue</string>
     <string name="location_rationale_dismiss">Not now</string>
     <string name="location_denied">No location permission. You can search for a city above.</string>

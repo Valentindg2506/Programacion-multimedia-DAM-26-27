@@ -42,24 +42,19 @@ class FusedLocationProvider(
 
     private val client = LocationServices.getFusedLocationProviderClient(context)
 
-    // El permiso se comprueba justo antes de pedir la posición; lint no lo detecta por estar en otra función.
-    @SuppressLint("MissingPermission")
     override suspend fun getCurrentPlace(): Place {
         if (!hasCoarsePermission()) throw LocationException.PermissionMissing()
 
-        val cancellation = CancellationTokenSource()
-        val location: Location? = suspendCancellableCoroutine { continuation ->
-            // PRIORITY_BALANCED_POWER_ACCURACY: precisión de «barrio» (~100 m a varios km) sin encender el GPS.
-            // Con el permiso COARSE, Android además reduce la precisión a ~1-3 km.
-            client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cancellation.token)
-                .addOnSuccessListener { continuation.resume(it) }
-                .addOnFailureListener { continuation.resumeWithException(LocationException.Unavailable(it)) }
-            // Si la corrutina se cancela (p. ej. se cierra la pantalla), se cancela también la petición.
-            continuation.invokeOnCancellation { cancellation.cancel() }
-        }
-
-        // null: la ubicación del sistema está desactivada o aún no hay ninguna posición conocida.
-        if (location == null) throw LocationException.Unavailable()
+        // Se prueba de lo que menos gasta a lo que más:
+        // 1) BALANCED: Wi-Fi y antenas, sin encender el GPS. Devuelve null si el proveedor de red está
+        //    apagado (p. ej. en el emulador o con la «Precisión de la ubicación de Google» desactivada).
+        // 2) La última posición conocida por el sistema, si hay alguna.
+        // 3) HIGH_ACCURACY: puede usar el GPS. Con el permiso COARSE, Android igualmente la reduce a ~1-3 km.
+        val location = currentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
+            ?: lastKnownLocation()
+            ?: currentLocation(Priority.PRIORITY_HIGH_ACCURACY)
+            // null: la ubicación del sistema está desactivada o no hay ninguna posición.
+            ?: throw LocationException.Unavailable()
 
         // Para el tiempo basta con 2 decimales (~1 km). Menos precisión = menos datos personales enviados.
         return Place(
@@ -68,6 +63,27 @@ class FusedLocationProvider(
             longitude = location.longitude.roundTo2Decimals(),
             isCurrentLocation = true,
         )
+    }
+
+    // El permiso se comprueba en getCurrentPlace() antes de llamar a estas funciones;
+    // lint no lo detecta por estar en otra función.
+    @SuppressLint("MissingPermission")
+    private suspend fun currentLocation(priority: Int): Location? {
+        val cancellation = CancellationTokenSource()
+        return suspendCancellableCoroutine { continuation ->
+            client.getCurrentLocation(priority, cancellation.token)
+                .addOnSuccessListener { continuation.resume(it) }
+                .addOnFailureListener { continuation.resumeWithException(LocationException.Unavailable(it)) }
+            // Si la corrutina se cancela (p. ej. se cierra la pantalla), se cancela también la petición.
+            continuation.invokeOnCancellation { cancellation.cancel() }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun lastKnownLocation(): Location? = suspendCancellableCoroutine { continuation ->
+        client.lastLocation
+            .addOnSuccessListener { continuation.resume(it) }
+            .addOnFailureListener { continuation.resume(null) } // sin última posición: se sigue probando
     }
 
     private fun hasCoarsePermission(): Boolean =

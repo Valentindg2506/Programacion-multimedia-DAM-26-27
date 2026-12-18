@@ -355,7 +355,7 @@ Pulsar «Usar mi ubicación»
   - [x] «Usar mi ubicación» → sale la explicación → «Ahora no» → no pasa nada.
   - [x] «Usar mi ubicación» → «Continuar» → el diálogo del sistema solo ofrece **«Approximate»** (COARSE) → **Denegar** → aviso «puedes buscar una ciudad». Validación: vacío, «V» y «Valencia123» muestran su error **sin hacer ninguna petición**; «xqzwv» → «No hemos encontrado ninguna ciudad». Buscar «Madrid» → 5 resultados → elegir España → previsión de Madrid.
   - [x] **Denegar** otra vez → «Android ya no volverá a preguntar» + botón «Abrir ajustes de la app». Pulsar de nuevo: no sale ningún diálogo.
-  - [ ] Conceder el permiso en Ajustes y volver: la app **empieza sola** a buscar la ubicación («Buscando tu ubicación…») ✔. Pero en el emulador **no llega ninguna posición**: ver «Pruebas finales» (requiere activar *Location Accuracy*).
+  - [x] Conceder el permiso y volver: la app **empieza sola** a buscar la ubicación. Con *Location Accuracy* activado en el emulador y la posición en Bilbao (`adb emu geo fix -2.935 43.263`) muestra **«Mi ubicación»**, con las coordenadas guardadas **redondeadas (43.26, -2.94)** y 13,8 °C, igual que la API para Bilbao. 0 coordenadas en el Logcat de la app.
   - [x] Girar el móvil con la explicación abierta: sigue abierta. Girarlo con «Sevilla» escrito en el buscador: el texto no se pierde.
 
 ---
@@ -740,7 +740,10 @@ Probé la app completa en un emulador Pixel con Android API 37 y Google Play, co
 | «Usar mi ubicación» se quedaba ~15 s en «Buscando tu ubicación…» y acababa en «No hemos podido obtener tu ubicación». | `PRIORITY_BALANCED_POWER_ACCURACY` solo usa Wi-Fi y antenas (proveedor de red). En el emulador está apagado (`location_providers_allowed=gps`), y lo mismo pasa en un móvil con la «Precisión de la ubicación de Google» desactivada. | `FusedLocationProvider` prueba primero BALANCED; si no da posición, la última conocida (`lastLocation`); y si tampoco, `PRIORITY_HIGH_ACCURACY`. |
 | La explicación del permiso decía «No la guardamos ni la compartimos». | Desde el paso 7 la previsión de «Mi ubicación» se guarda en Room, desde el paso 8 el lugar en DataStore, y las coordenadas se envían a Open-Meteo para pedir el tiempo. El texto prometía algo falso. | Ahora dice: «Usamos tu ubicación aproximada solo para pedir a Open-Meteo el tiempo de tu zona. Se guarda únicamente en este móvil, para recordar el último lugar…». |
 
+### Ubicación real en el emulador
+
+Con el permiso COARSE, Google Play Services no enciende el GPS: `dumpsys location` mostraba el GPS en `ProviderRequest[OFF]`. La posición llega por el proveedor de red, que en el emulador venía apagado. Se activa en *Ajustes → Ubicación → Servicios de ubicación → Location Accuracy → Improve Location Accuracy*; en un móvil real suele venir activado. Con eso activado, «Usar mi ubicación» funciona: muestra «Mi ubicación» en Bilbao (43.26, -2.94).
+
 ### Lo que no se pudo probar en el emulador
 
-- **Recibir la posición real con «Usar mi ubicación».** Aunque se añadió `HIGH_ACCURACY`, Google Play Services **no enciende el GPS para una app que solo tiene el permiso COARSE**: `dumpsys location` muestra el GPS en `ProviderRequest[OFF]`. En el emulador solo funciona si se activa *Ajustes → Ubicación → Servicios de ubicación → Location Accuracy*, que pide aceptar el consentimiento de Google. En un móvil real esa opción suele venir activada. Comprobado hasta ahí: la petición del permiso, la explicación, la denegación una y dos veces, el botón a Ajustes y la vuelta automática a buscar la ubicación.
 - **La vibración de la sacudida**: el emulador no vibra. La recarga sí se comprobó.
